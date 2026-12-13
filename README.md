@@ -1,6 +1,6 @@
 # Study Code · CodeTrail Learn
 
-**Study Code 0.2.0 桌面版** 支持从学习记录继续修改代码。保存前可以查看差异、沿函数调用关系跟读，并在临时副本中验证关联测试。项目级提问和修改会先列出待发送的文件，确认后才会交给 Codex。
+**Study Code 0.2.1 桌面版** 支持从学习记录继续修改代码。保存前可以查看差异、沿函数调用关系跟读，并在临时副本中验证关联测试。项目级提问和修改会先列出待发送的文件，确认后才会交给 Codex。
 
 ## 在 Mac 上使用桌面版
 
@@ -11,7 +11,7 @@
 open "dist/Study Code.app"
 ```
 
-首次体验可以打开 `example` 文件夹，在「项目导图」里选择 `checkOrderTotalExamples`，跟到 `total`。单步跟读基于静态分析。仅在可信项目中运行测试。在线功能需要本机 Codex CLI 和 ChatGPT 登录。
+首次体验可以打开 `example` 文件夹，在「项目导图 → 函数调用」里选择 `checkOrderTotalExamples`，跟到 `total`。单步跟读基于静态分析。仅在可信项目中运行测试。在线功能需要本机 Codex CLI 和 ChatGPT 登录。
 
 [桌面版使用说明、测试范围与验证步骤](STUDY-CODE.md)
 

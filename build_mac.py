@@ -29,10 +29,10 @@ with tempfile.TemporaryDirectory(dir=dest) as d:
         plistlib.dump(dict(CFBundleIdentifier='io.github.pbr2002.CodeTrail',CFBundleName='Study Code', CFBundleDisplayName='Study Code',
             CFBundleExecutable='CodeTrail',CFBundleIconFile='AppIcon',CFBundlePackageType='APPL',
             NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',LSMinimumSystemVersion='13.0',
-            LSMultipleInstancesProhibited=True,CFBundleVersion='39',CFBundleShortVersionString='0.2.0'),out)
+            LSMultipleInstancesProhibited=True,CFBundleVersion='40',CFBundleShortVersionString='0.2.1'),out)
     for f in ['desk.py','local_checks.py','coach.py','codex_account.py','changes.py','LICENSE']:shutil.copyfile(root/f,resources/f)
-    js='\n'.join(read(path) for path in [root/'src/diff-core.js',root/'src/analysis.js',ui/'study.js',ui/'workbench.js'])
-    html=read(ui/'workbench.html').replace('/*css*/',read(ui/'workbench.css')+'\n'+read(ui/'study.css')).replace('/*js*/',js)
+    js='\n'.join(read(path) for path in [root/'src/diff-core.js',root/'src/analysis.js',ui/'study.js',ui/'mindmap.js',ui/'workbench.js'])
+    html=read(ui/'workbench.html').replace('/*css*/',read(ui/'workbench.css')+'\n'+read(ui/'study.css')+'\n'+read(ui/'mindmap.css')).replace('/*js*/',js)
     (resources/'desk.html').write_text(html,encoding='utf-8')
     opts=['/usr/bin/swiftc','-module-cache-path',str(Path(tempfile.gettempdir())/'ct-swift-modules')]
     run(*opts,ui/'main.swift','-o',binary/'CodeTrail')

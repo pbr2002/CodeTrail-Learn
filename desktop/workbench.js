@@ -476,6 +476,7 @@ function pickNav(active){
   }
 }
 function show(name){
+  if(disposeMap)disposeMap()
   clearTimeout(timer);$('toast').hidden=true
   mapFocus='';recordFocus='';fromRecord=false
   page=name;pending=null;lesson=null;codexSide='left';setDirty(false)
@@ -903,31 +904,17 @@ async function showProjectMap(){
   if(!project){
     show('map')
     $('main').innerHTML='<div class="page projectMap"><div class="kicker">STUDY CODE / 项目导图</div><h1>先打开一个项目</h1><p>导图会在本机识别入口、功能模块、测试、配置和文档。</p><button id="mapOpen" class="primary">打开项目</button></div>'
-    $('mapOpen').onclick=choose
+    $('mapOpen').onclick=()=>choose(showProjectMap)
     return
   }
   const data=await api('project_map')
   const sources=await api('sources',{focus:file?.name||''})
   show('map')
-  const files=[]
-  const groups=data.groups.map(g=>{
-    const buckets=new Map()
-    for(const path of g.files){
-      const dir=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'项目根目录'
-      if(!buckets.has(dir))buckets.set(dir,[])
-      buckets.get(dir).push(path)
-    }
-    const branches=[...buckets].map(([dir,paths])=>'<details class="mapBranch"><summary>'+esc(dir)+' <small>'+paths.length+'</small></summary>'+paths.map(path=>{
-      const i=files.push(path)-1
-      return '<button class="mapFile" data-map-file="'+i+'" title="'+esc(path)+'">'+esc(base(path))+'</button>'
-    }).join('')+'</details>').join('')
-    return '<details class="mapGroup" '+(['entry','source'].includes(g.kind)?'open':'')+'><summary><b>'+esc(g.label)+'</b> <small>'+g.files.length+' 个文件</small></summary>'+branches+'</details>'
-  }).join('')
-  $('main').innerHTML='<div class="page projectMap"><div class="kicker">STUDY CODE / 项目导图</div><div class="row"><h1>'+esc(data.name)+'</h1><span class="grow"></span><button id="reloadMap" class="line">重新扫描</button></div><section id="graph"></section><div class="mapRoot">'+icon('folder')+' <b>'+esc(data.name)+'</b><small>'+data.count+' 个可浏览文件'+(data.limited?' · 已达扫描上限':'')+'</small></div><div class="mapBranches">'+(groups||'<p>未找到可浏览的源码。</p>')+'</div></div>'
-  drawGraph(sources)
+  $('main').innerHTML='<section id="graph" aria-label="项目导图"></section>'
+  intro('读懂项目导图','拖动画布移动视野，滚动缩放。点右上角展开可以看大图。',[])
+  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>调用与流程由本地已保存的代码推测，虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
+  drawGraph(sources,data)
   $('reloadMap').onclick=()=>navigate(showProjectMap)
-  $('main').querySelectorAll('[data-map-file]').forEach(b=>b.onclick=()=>navigate(()=>edit(files[+b.dataset.mapFile])))
-  if(mode==='ask')intro('从项目看起','点击函数切换调用关系，单步跟读后可跳到源码。讲解和改代码都会先让你核对要发的文件。',[])
 }
 function projectReview(result,question){
   show('projectReview')

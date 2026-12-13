@@ -154,45 +154,6 @@ function traceSteps(index,start){
   walk(start,[])
   return out
 }
-function drawGraph(data){
-  const box=$('graph'),{files,symbols}=buildIndex(data.files)
-  const label=d=>d.name+' · '+base(files[d.f].path)+' L'+d.start
-  const hint='基于已保存源码的静态推测，忽略动态分派和分支条件。分析 '+files.length+' 份文件'+(data.omitted?'，另有 '+data.omitted+' 份未纳入':'')+'。'
-  if(!symbols.length){
-    box.innerHTML='<p>未识别出可跟读的函数，可从下方目录打开源码。</p><small>'+esc(hint)+'</small>';return
-  }
-  const ordered=[...symbols].sort((a,b)=>b.calls.length-a.calls.length)
-  const preferred=symbols.find(s=>files[s.f].path===file?.name&&(s.calls.length||s.incoming.length))||
-    symbols.find(s=>s.name==='main'&&s.calls.length)||ordered[0]
-  box.innerHTML='<div class="row"><b>函数调用图</b><span class="grow"></span><small>'+symbols.length+' 个函数</small></div>'+
-    '<select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select>'+
-    '<div id="edges"></div><div id="trace"></div><small>'+esc(hint)+'</small>'
-  function render(id){
-    $('symbolSelect').value=id
-    const d=symbols[id]
-    mapFocus=files[d.f].path;updateContext()
-    const branch=(ids,empty)=>[...new Set(ids)].slice(0,16).map(i=>'<button class="edge" data-symbol="'+i+'">'+esc(label(symbols[i]))+'</button>').join('')||'<small>'+empty+'</small>'
-    $('edges').innerHTML='<div class="edgeRow"><small>谁调用它</small><div>'+branch(d.incoming.map(r=>r.id),'未找到唯一调用方')+'</div></div>'+
-      '<div class="edgeRow"><small>↓ 当前函数</small><button id="jumpDef" class="primary" title="'+esc(mapFocus)+'">'+esc(label(d))+' ↗</button></div>'+
-      '<div class="edgeRow"><small>↓ 它调用谁</small><div>'+branch(d.calls.flatMap(c=>c.targets),'未发现项目内调用')+'</div></div>'
-    $('jumpDef').onclick=()=>positionAt(files[d.f].path,d.start)
-    for(const b of $('edges').querySelectorAll('[data-symbol]'))b.onclick=()=>render(+b.dataset.symbol)
-    const trace=traceSteps({files,symbols},d)
-    function moveTo(i){
-      const v=trace[i]
-      mapFocus=v.file;updateContext()
-      $('trace').innerHTML='<div class="row"><b>单步跟读</b><small>'+ (i+1)+' / '+trace.length+'</small><span class="grow"></span><button id="traceBack" '+(i?'':'disabled')+'>上一步</button><button class="line" id="traceNext" '+(trace.length===1?'disabled':'')+'>'+(i===trace.length-1?'从头读':'下一步 →')+'</button></div>'+
-        '<div class="stack">'+v.path.map(esc).join(' → ')+'</div><b>'+esc(v.title)+'</b><pre class="sourcePeek">'+esc(v.code.trim())+'</pre><p>'+esc(v.tip)+'</p><button id="traceJump">'+esc(v.file)+' · L'+v.line+' ↗</button>'
-      $('traceJump').onclick=()=>positionAt(v.file,v.line)
-      $('traceBack').onclick=()=>moveTo(i-1)
-      $('traceNext').onclick=()=>moveTo((i+1)%trace.length)
-    }
-    moveTo(0)
-  }
-  $('symbolSelect').onchange=e=>render(+e.target.value)
-  render(preferred.id)
-}
-
 function impactSet(rows,q,items){
   const locations=new Map()
   const names=new Set(),callers=new Set(),tests=new Set(),needed=new Set([q.name])
