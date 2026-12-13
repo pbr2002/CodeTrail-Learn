@@ -912,7 +912,7 @@ async function showProjectMap(){
   show('map')
   $('main').innerHTML='<section id="graph" aria-label="项目导图"></section>'
   intro('读懂项目导图','拖动画布移动视野，滚动缩放。点右上角展开可以看大图。',[])
-  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>调用与流程由本地已保存的代码推测，虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
+  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>「实测回放」来自示例的一次运行。「静态推测」只读取已保存的源码。调用图中的虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
   drawGraph(sources,data)
   $('reloadMap').onclick=()=>navigate(showProjectMap)
 }

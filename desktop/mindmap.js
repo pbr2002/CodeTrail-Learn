@@ -1,6 +1,6 @@
 // Offline project maps. Only numeric geometry and palette constants enter the SVG.
 // Names and code are always rendered as text.
-let disposeMap=null
+let disposeMap=null,runBookmark=null
 function drawGraph(data,projectData){
   const {files,symbols}=buildIndex(data.files)
   const byPath=new Map(files.map(f=>[f.path,f]))
@@ -22,13 +22,14 @@ function drawGraph(data,projectData){
     fit:'M4 8V5h3m10 0h3v3m0 8v3h-3M7 19H4v-3M9 9h6v6H9z'
   }
   const mark=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+classIcons[k]+'"/></svg>'
+  const entries=runEntries(files,symbols)
   const box=$('graph')
   const control=(id,title,content)=>'<button id="'+id+'" aria-label="'+title+'" title="'+title+'">'+content+'</button>'
   $('desk').classList.add('mapSpace')
   box.innerHTML='<div class="mapBar">'+control('mapPanel','显示文件栏',mark('panel'))+'<div class="mapViews"  aria-label="导图视图">'+
-    ['项目结构','函数调用','逻辑流程'].map((t,i)=>'<button data-view="'+i+'" '+(i&&!symbols.length?'disabled':'')+'>'+t+'</button>').join('')+
+    [[3,'完整流程'],[0,'项目结构'],[1,'函数调用'],[2,'逻辑流程']].map(([i,t])=>'<button data-view="'+i+'" '+((i===3?!entries.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
     '</div><span class="grow"></span>'+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
-    '<div class="mapSub"><div id="mapName"></div><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
+    '<div class="mapSub"><div id="mapName"></div><select id="runEntry" aria-label="程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
     '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div>'+
     '<div class="mapZoom">'+control('zoomOut','缩小','−')+control('zoomLabel','恢复原始大小','100%')+control('zoomIn','放大','+')+control('fitMap','适应窗口',mark('fit'))+'</div></div>'+
     '<div id="mapDetails"></div><div id="trace" hidden></div>'
@@ -49,9 +50,9 @@ function drawGraph(data,projectData){
   function fit(){
     if(!stage.clientWidth||!bounds)return
     const {left,right,top,bottom}=bounds
-    scale=Math.max(.12,Math.min(1.22,(stage.clientWidth-42)/(right-left),(stage.clientHeight-82)/(bottom-top)))
+    scale=Math.max(.12,Math.min(1.22,(stage.clientWidth-42)/(right-left),(stage.clientHeight-(view===3?60:82))/(bottom-top)))
     dx=stage.clientWidth/2-(left+right)*scale/2
-    dy=(stage.clientHeight-40)/2-(top+bottom)*scale/2
+    dy=(stage.clientHeight-(view===3?28:40))/2-(top+bottom)*scale/2
     transform()
   }
   function zoom(next,x=stage.clientWidth/2,y=stage.clientHeight/2){
@@ -104,8 +105,8 @@ function drawGraph(data,projectData){
     for(const edge of world.querySelectorAll('[data-link]'))edge.classList.toggle('mapHot',edge.dataset.link.split('-').includes(String(n?.id)))
     if(n&&center){
       const x=dx+scale*n.x,y=dy+scale*n.y
-      if(x<scale*n.w/2||x>stage.clientWidth-scale*n.w/2||y<scale*n.h/2||y>stage.clientHeight-scale*n.h/2-40){
-        dx=stage.clientWidth/2-scale*n.x;dy=(stage.clientHeight-40)/2-scale*n.y;transform()
+      if(x<scale*n.w/2||x>stage.clientWidth-scale*n.w/2||y<scale*n.h/2||y>stage.clientHeight-scale*n.h/2-(view===3?17:40)){
+        dx=stage.clientWidth/2-scale*n.x;dy=(stage.clientHeight-(view===3?28:40))/2-scale*n.y;transform()
       }
     }
   }
@@ -277,18 +278,131 @@ function drawGraph(data,projectData){
     const tip=$('mapStepTip')
     if(tip)tip.textContent=v.tip
   }
+  // The whole invocation stays on the canvas when the current file changes.
+  const signature=JSON.stringify(files.map(f=>[f.path,f.sha]).sort(([a],[b])=>a.localeCompare(b)))
+  const saved=runBookmark?.project===project&&runBookmark.signature===signature?runBookmark:null
+  let runStart=entries.find(d=>d.key===saved?.key)||entries[0],journey=null,cursor=saved?.cursor||0,timerId=null,speed=saved?.speed||1250
+  const entryMenu=$('runEntry')
+  entryMenu.innerHTML=entries.map((d,i)=>'<option value="'+i+'">'+esc((d.entry?'入口 · ':'从这里读 · ')+d.name+' · '+files[d.f].path+' L'+d.start)+'</option>').join('')
+  entryMenu.value=String(entries.indexOf(runStart))
+  entryMenu.onchange=()=>{cursor=0;runStart=entries[+entryMenu.value];paint(3)}
+  function pauseRun(){
+    if(timerId!==null)clearInterval(timerId)
+    timerId=null
+    if($('playRun'))$('playRun').textContent=cursor===journey.events.length-1?'重新播放':'▶ 播放'
+  }
+  function playRun(){
+    if(timerId!==null){pauseRun();return}
+    if(cursor===journey.events.length-1)seekRun(0)
+    $('playRun').textContent='Ⅱ 暂停'
+    timerId=setInterval(()=>{
+      if(busy||document.hidden||document.querySelector('dialog[open]')){pauseRun();return}
+      seekRun(cursor+1)
+    },speed)
+  }
+  function seekRun(target){
+    const {events,recorded}=journey
+    cursor=Math.min(events.length-1,Math.max(0,target))
+    const e=events[cursor],current=nodes[e.card]
+    if(cursor===events.length-1||timerId===null)pauseRun()
+    setFocus(e.file)
+    highlight(current,true)
+    for(const b of world.querySelectorAll('[data-node]')){
+      const i=+b.dataset.node
+      b.classList.toggle('passed',i<e.card)
+      if(i===e.card)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')
+    }
+    for(const edge of world.querySelectorAll('[data-link]')){
+      const end=Number(edge.dataset.link.split('-')[1])
+      edge.classList.toggle('followed',end<=e.card)
+      edge.classList.toggle('mapHot',end===e.card)
+    }
+    $('traceTitle').textContent=e.title
+    $('traceCode').textContent=e.code.trim()
+    $('traceJump').textContent=e.file+' · L'+e.line+' ↗'
+    $('runTip').textContent=e.tip
+    $('runNumber').textContent=(cursor+1)+' / '+events.length
+    $('runRange').value=cursor
+    $('traceBack').disabled=cursor===0
+    $('traceNext').disabled=cursor===events.length-1
+    $('runFirst').disabled=cursor===0
+    $('runEnd').disabled=cursor===events.length-1
+    const log=$('journeyLog')
+    if(log){
+      const output=events.slice(0,cursor+1).filter(v=>v.output).map(v=>v.output)
+      log.innerHTML='<b>'+(recorded?'控制台输出 · '+output.length+' / 5':'源码阅读路径')+'</b><pre>'+esc(recorded?(output.join('\n')||'等待第一轮输出…'):events.slice(Math.max(0,cursor-3),cursor+1).map(v=>v.title).join('\n'))+'</pre>'
+    }
+  }
+  function manualRun(target){pauseRun();seekRun(target)}
+  function wholeRun(){
+    const recorded=recordedJourney(runStart,files,DEMO_RECORDING)
+    journey=recorded||sourceJourney(runStart,files,symbols)
+    const {events,cards}=journey
+    $('mapInfo').textContent=journey.caption
+    $('mapInfo').title=recorded?'来自与当前四份源文件完全一致的 Kotlin 示例实测。未运行你的项目。':'按保存的源码推测顺序。条件、动态调用和异步行为可能改变路径。'
+    const tip=$('mapStepTip')
+    if(tip){
+      tip.textContent=recorded?'这是 Kotlin 示例的一次真实运行回放。main 连续调用五次 runCase，每轮打印后都回到 main。':'按入口展开跨文件调用，并沿返回路径回到调用方。静态阅读不执行项目，分支与实际顺序可能不同。'
+      tip.insertAdjacentHTML('afterend','<div id="journeyLog"></div>')
+    }
+    const columns=cards.length<=4?1:cards.length<=10?3:4
+    // Consecutive rows alternate direction so no continuation crosses a node.
+    let prior=null
+    for(const [i,c] of cards.entries()){
+      let row=Math.floor(i/columns),slot=i%columns
+      const terminal=recorded&&(i===0||i===cards.length-1)
+      if(recorded){
+        row=i===0?-1:i===cards.length-1?5:Math.floor((i-1)/4)
+        slot=i===0?0:i===cards.length-1?0:(i-1)%4
+      }
+      const x=(row>=0&&row%2===1?columns-1-slot:slot)*248
+      const e=events[c.first],y=row*94+(terminal?(i===0?9:-9):0)
+      const n=node(x,y,terminal?198:210,terminal?52:63,c.title,c.sub,c.kind,
+        'runNode '+(c.style||''),()=>manualRun(c.first),
+        {file:e.file,line:e.line,hint:c.title+' · '+c.sub+' · '+e.file+' L'+e.line})
+      if(prior)link(prior,n,{vertical:prior.x===x,arrow:true,kind:'other'})
+      prior=n
+    }
+    const player=$('trace')
+    player.innerHTML='<div class="row runTop"><b id="traceTitle"></b><button id="traceJump"></button><span class="grow"></span><small id="runNumber"></small></div>'+
+      '<div id="runTip"></div><pre id="traceCode"></pre>'+
+      '<div class="row runKeys">'+control('runFirst','从头开始','⇤')+control('traceBack','上一步','‹')+
+      '<button id="playRun" class="primary">▶ 播放</button>'+control('traceNext','下一步','›')+
+      '<input id="runRange" type="range" aria-label="流程进度" min="0" max="'+(events.length-1)+'" value="0">'+control('runEnd','跳到结尾','⇥')+
+      '<select id="runSpeed" aria-label="播放速度"><option value="2500">0.5×</option><option value="1250">1×</option><option value="625">2×</option><option value="312">4×</option></select></div>'
+    $('runSpeed').value=String(speed)
+    $('runSpeed').onchange=e=>{
+      speed=+e.target.value
+      if(timerId!==null){pauseRun();playRun()}
+    }
+    $('traceJump').onclick=()=>{pauseRun();const v=events[cursor];positionAt(v.file,v.line)}
+    $('playRun').onclick=playRun
+    $('traceBack').onclick=()=>manualRun(cursor-1)
+    $('traceNext').onclick=()=>manualRun(cursor+1)
+    $('runFirst').onclick=()=>manualRun(0)
+    $('runEnd').onclick=()=>manualRun(events.length-1)
+    $('runRange').oninput=e=>manualRun(+e.target.value)
+    renderCanvas()
+    seekRun(cursor)
+  }
+
   function paint(next){
+    pauseRun()
+    $('journeyLog')?.remove()
+    box.classList.toggle('wholeRun',next===3)
+    entryMenu.hidden=next!==3
     view=next
     nodes=[];links=[];labels=[]
     box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===view)))
     $('mapName').hidden=view!==0
     $('mapName').innerHTML=mark('root')+'<b>'+esc(projectData.name)+'</b>'
-    $('symbolSelect').hidden=view===0
+    $('symbolSelect').hidden=view===0||view===3
     $('mapInfo').textContent=!view?projectData.count+' 个文件 · '+symbols.length+' 个函数'+(projectData.limited?' · 已达上限':''):
       view===1?'静态调用 · 最多 3 层':'静态推测 · 部分路径'
     details.hidden=view!==0
     $('trace').hidden=view===0
     if(!view)structure()
+    else if(view===3)wholeRun()
     else{
       $('symbolSelect').value=focus.id
       trace=traceSteps({files,symbols},focus)
@@ -296,6 +410,7 @@ function drawGraph(data,projectData){
       moveTo(0)
     }
     const tip=$('mapStepTip')
+    if(tip&&(view===1||view===2))tip.textContent=trace[0]?.tip||''
     if(tip&&!view)tip.textContent='选择文件可以查看其中的函数。点函数名，继续看它和其他函数的关系。'
   }
   for(const b of box.querySelectorAll('[data-view]'))b.onclick=()=>{
@@ -336,6 +451,11 @@ function drawGraph(data,projectData){
     zoom(scale*Math.exp(-e.deltaY*(e.ctrlKey ? .016 : .002)),e.clientX-rect.left,e.clientY-rect.top)
   },{passive:false})
   stage.onkeydown=e=>{
+    if(view===3&&e.target===stage){
+      if(e.key==='ArrowRight')manualRun(cursor+1)
+      if(e.key==='ArrowLeft')manualRun(cursor-1)
+      if(e.key===' '){e.preventDefault();playRun()}
+    }
     if(e.key==='0')fit()
     if(e.key==='+'||e.key==='=')zoom(scale*1.2)
     if(e.key==='-')zoom(scale/1.2)
@@ -344,6 +464,8 @@ function drawGraph(data,projectData){
   document.addEventListener('keydown',escape)
   const observer=new ResizeObserver(fit)
   observer.observe(stage)
-  disposeMap=()=>{$('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
-  paint(0)
+  disposeMap=()=>{
+    runBookmark=view===3?{project,signature,key:runStart.key,cursor,speed}:null
+    pauseRun();$('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
+  paint(saved||entries[0]?.entry?3:0)
 }
