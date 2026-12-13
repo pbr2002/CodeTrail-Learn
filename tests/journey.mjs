@@ -50,4 +50,11 @@ assert.ok(dup.events.some(e=>e.tip.includes('同名定义')))
 const huge=walk({'main.py':'print(1)\n'.repeat(500)})
 assert.equal(huge.events.at(-1).title,'达到展示上限')
 assert.equal(runEntries([],[]).length,0)
+assert.equal(runEntries(files,symbols).map(d=>d.name).join(','),'main')
+const moduleOnly=[{path:'helpers.kt',text:'fun helper() = 42'}]
+assert.equal(runEntries(moduleOnly,indexProject(moduleOnly)).length,0)
+const two=[{path:'a.kt',text:'fun main() {}'},{path:'b.kt',text:'fun main() {}'}]
+assert.equal(runEntries(two,indexProject(two)).length,2)
+const guard=[{path:'main.py',text:'def main():\n    print(1)\nif __name__ == "__main__":\n    main()'}]
+assert.equal(runEntries(guard,indexProject(guard)).map(d=>d.name).join(','),'__main__')
 console.log('OK: complete playback, stale recordings, nested calls, returns, recursion, ambiguity and limits')

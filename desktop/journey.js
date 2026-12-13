@@ -2,9 +2,9 @@
 // explain one operation. A card never groups visits from different invocations.
 function runEntries(files,symbols){
   const options=[]
-  const priority=d=>d.name==='main'?0:files[d.f].kind==='entry'?1:!d.incoming.length?2:3
+  // A function with no known caller is not necessarily a program entry.
   for(const d of symbols){
-    options.push({...d,priority:priority(d),entry:d.name==='main',key:files[d.f].path+'#'+d.start+'#'+d.name})
+    if(d.name==='main')options.push({...d,priority:0,entry:true,key:files[d.f].path+'#'+d.start+'#'+d.name})
   }
   const defs=new Map()
   for(const d of symbols){
@@ -13,7 +13,7 @@ function runEntries(files,symbols){
   }
   // Top-level script entry points. Never import or evaluate the user's code.
   files.forEach((f,i)=>{
-    const ext=f.path.split('.').pop()
+    const ext=f.path.split('.').pop().toLowerCase()
     if(!/^(py|js|mjs|cjs|ts|jsx|tsx|kts)$/.test(ext))return
     const main=ext==='py'?f.lines.findIndex(l=>/^if\s+__name__\s*==\s*["']__main__["']/.test(l)):-1
     const lines=maskCode(f.text,ext).split('\n'),covered=new Set()
@@ -30,7 +30,14 @@ function runEntries(files,symbols){
     }
     if(start<0)return
     const entry=main>=0||f.kind==='entry'||files.length===1||/^(main|app|index|server|manage)\./i.test(f.path.split('/').at(-1))
-    options.push({name:main>=0?'__main__':'顶层脚本',entry,priority:main>=0?-1:entry?0:2,
+    if(!entry)return
+    const localMain=options.findIndex(d=>d.f===i&&d.name==='main')
+    if(localMain>=0){
+      if(main<0&&!calls.some(c=>c.name==='main'))return
+      // The script calls main. Offer one path, starting at the script.
+      options.splice(localMain,1)
+    }
+    options.push({name:main>=0?'__main__':'顶层脚本',entry,priority:main>=0?-1:0,
       f:i,id:'script'+i,start,end,calls,key:f.path+'#script',script:true})
   })
   return options.sort((a,b)=>a.priority-b.priority||files[a.f].path.localeCompare(files[b.f].path)||a.start-b.start)
@@ -153,7 +160,7 @@ function sourceJourney(start,files,symbols){
   function visit(d,stack){
     if(limited)return
     const outer=!stack.length, f=files[d.f], next=stack.concat(d.id)
-    const entry=outer?(d.entry?'程序入口 · ':'选定起点 · '):'进入 '
+    const entry=outer?'程序入口 · ':'进入 '
     add(d,d.start,entry+d.name,outer?'按已保存源码依次阅读，实际运行取决于输入、分支和异步调度。':'从 '+stack.map(i=>symbols[i]?.name||'脚本').at(-1)+' 进入 '+d.name+'。',outer?'root':'source',outer?'origin':'')
     const sites=new Map()
     for(const call of d.calls){

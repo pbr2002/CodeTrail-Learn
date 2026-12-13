@@ -161,5 +161,16 @@
   #mapPair #flowModes button{padding-block:3px}
   #mapPair .mapSub{padding-block:3px 5px}
   #mapPair #trace{padding-block:6px}
-  #mapPair #mapSource:not([hidden])~#graph #traceCode{display:none}
+}
+
+#entryName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px var(--mono);color:#414d62;padding-block:5px}
+#runPhase{color:#294f87;background:#edf3fd;border-radius:5px;padding:3px 7px;font:600 12px var(--mono)}
+#mapPair #mapSource:not([hidden])~#graph #traceCode{display:none}
+.wholeRun .runKeys{margin-top:6px}
+#runNumber{color:#455065;white-space:nowrap}
+#flowModes button:disabled{opacity:.48}
+@container(max-width:480px){
+  .wholeRun .runTop{flex-wrap:wrap}
+  .wholeRun .runTop #traceTitle{max-width:65%}
+  #runPhase,#runNumber{font-size:11px}
 }

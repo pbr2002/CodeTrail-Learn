@@ -27,10 +27,10 @@ function drawGraph(data,projectData){
   const control=(id,title,content)=>'<button id="'+id+'" aria-label="'+title+'" title="'+title+'">'+content+'</button>'
   $('desk').classList.add('mapSpace')
   box.innerHTML='<div class="mapBar">'+control('mapPanel','显示文件栏',mark('panel'))+'<div class="mapViews"  aria-label="导图视图">'+
-    [[0,'项目结构'],[2,'逻辑流程'],[1,'函数调用']].map(([i,t])=>'<button data-view="'+i+'" '+((i===2?!entries.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
+    [[0,'项目结构'],[2,'逻辑流程'],[1,'函数调用']].map(([i,t])=>'<button data-view="'+i+'" '+((i===2?!entries.length&&!symbols.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
     '</div><span class="grow"></span>'+control('mapChat','显示或收起 Codex','Codex')+control('compareCode','对照源码',mark('source'))+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
-    '<div id="flowModes" hidden><button data-mode="3">完整流程</button><button data-mode="2" '+(symbols.length?'':'disabled')+'>单个函数</button></div>'+
-    '<div class="mapSub"><div id="mapName"></div><select id="runEntry" aria-label="程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
+    '<div id="flowModes" hidden><button data-mode="3" '+(entries.length?'':'disabled title="未识别到程序入口"')+'>完整流程</button><button data-mode="2" '+(symbols.length?'':'disabled')+'>函数内部</button></div>'+
+    '<div class="mapSub"><div id="mapName"></div><span id="entryName" hidden></span><select id="runEntry" aria-label="切换程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
     '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div>'+
     '<div class="mapZoom">'+control('zoomOut','缩小','−')+control('zoomLabel','恢复原始大小','100%')+control('zoomIn','放大','+')+control('fitMap','适应窗口',mark('fit'))+'</div></div>'+
     '<div id="mapDetails"></div><div id="trace" hidden></div>'
@@ -211,10 +211,9 @@ function drawGraph(data,projectData){
     selected=n?.file||null;setFocus(selected);highlight(n)
     if(selected)follow(selected,1)
     const defs=byPath.get(selected)?.defs||[]
-    details.innerHTML=n?'<div class="row"><strong>'+esc(selected)+'</strong><span class="grow"></span><button class="line" id="mapOpenFile">左侧查看源码</button></div>'+
+    details.innerHTML=n?'<div class="row"><strong>'+esc(selected)+'</strong></div>'+
       '<div class="mapFuncs">'+defs.map(d=>'<button data-fn="'+d.id+'">'+esc(d.name)+'()</button>').join('')+'</div>':
       '<b>'+esc(projectData.name)+'</b><p>点分支折叠或展开，点文件在左侧查看源码和函数。</p>'
-    if(n)$('mapOpenFile').onclick=()=>preview(selected,1)
     for(const b of details.querySelectorAll('[data-fn]'))b.onclick=()=>{focus=symbols[+b.dataset.fn];paint(1)}
   }
   function structure(){
@@ -381,12 +380,19 @@ function drawGraph(data,projectData){
   const saved=runBookmark?.project===project&&runBookmark.signature===signature?runBookmark:null
   let runStart=entries.find(d=>d.key===saved?.key)||entries[0],journey=null,cursor=saved?.cursor||0
   const entryMenu=$('runEntry')
-  entryMenu.innerHTML=entries.map((d,i)=>'<option value="'+i+'">'+esc((d.entry?'入口 · ':'从这里读 · ')+d.name+' · '+files[d.f].path+' L'+d.start)+'</option>').join('')
+  const entryLabel=d=>'程序入口 · '+d.name+(d.script?'':'()')+' · '+files[d.f].path+' L'+d.start
+  if(entries.length===1){
+    $('entryName').textContent=entryLabel(runStart)
+    $('entryName').title=entryLabel(runStart)
+  }else if(entries.length>1){
+    entryMenu.innerHTML=entries.map((d,i)=>'<option value="'+i+'">'+esc(entryLabel(d))+'</option>').join('')
+  }
   entryMenu.value=String(entries.indexOf(runStart))
-  entryMenu.onchange=()=>{cursor=0;runStart=entries[+entryMenu.value];paint(3)}
-  function seekRun(target){
+  entryMenu.onchange=()=>{cursor=0;runStart=entries[+entryMenu.value];paint(3);selectStepFunction()}
+  function seekRun(target,manual=true){
     const {events,recorded}=journey
     cursor=Math.min(events.length-1,Math.max(0,target))
+    if(manual)selectStepFunction()
     const e=events[cursor],current=nodes[e.card]
     setFocus(e.file);follow(e.file,e.line)
     highlight(current,true)
@@ -404,7 +410,9 @@ function drawGraph(data,projectData){
     $('traceCode').textContent=e.code.trim()
     $('traceJump').textContent=e.file+' · L'+e.line+' ←'
     $('runTip').textContent=e.tip
-    $('runNumber').textContent=(cursor+1)+' / '+events.length
+    $('runPhase').textContent='阶段 '+String(e.card+1).padStart(2,'0')+' / '+journey.cards.length
+    $('runNumber').textContent='步骤 '+(cursor+1)+' / '+events.length
+    $('runRange').setAttribute('aria-valuetext',$('runPhase').textContent+'，'+$('runNumber').textContent)
     $('runRange').value=cursor
     $('traceBack').disabled=cursor===0
     $('traceNext').disabled=cursor===events.length-1
@@ -421,6 +429,7 @@ function drawGraph(data,projectData){
     journey=recorded||sourceJourney(runStart,files,symbols)
     const {events,cards}=journey
     $('mapInfo').textContent=journey.caption
+    $('runEntry').title='切换程序入口会从新入口的第一步开始'
     $('mapInfo').title=recorded?'来自与当前四份源文件完全一致的 Kotlin 示例实测。未运行你的项目。':'按保存的源码推测顺序。条件、动态调用和异步行为可能改变路径。'
     const tip=$('mapStepTip')
     if(tip){
@@ -446,11 +455,11 @@ function drawGraph(data,projectData){
       prior=n
     }
     const controls=$('trace')
-    controls.innerHTML='<div class="row runTop"><b id="traceTitle"></b><button id="traceJump"></button><span class="grow"></span><small id="runNumber"></small></div>'+
+    controls.innerHTML='<div class="row runTop"><small id="runPhase"></small><b id="traceTitle"></b><button id="traceJump"></button></div>'+
       '<div id="runTip"></div><pre id="traceCode"></pre>'+
       '<div class="row runKeys">'+control('runFirst','从头开始','⇤')+control('traceBack','上一步','‹')+
       control('traceNext','下一步','›')+
-      '<input id="runRange" type="range" aria-label="流程进度" min="0" max="'+(events.length-1)+'" value="0">'+control('runEnd','跳到结尾','⇥')+'</div>'
+      '<input id="runRange" type="range" aria-label="流程进度" min="0" max="'+(events.length-1)+'" value="0">'+control('runEnd','跳到结尾','⇥')+'<small id="runNumber"></small></div>'
     $('traceJump').onclick=()=>{const v=events[cursor];preview(v.file,v.line)}
     $('traceBack').onclick=()=>seekRun(cursor-1)
     $('traceNext').onclick=()=>seekRun(cursor+1)
@@ -458,13 +467,15 @@ function drawGraph(data,projectData){
     $('runEnd').onclick=()=>seekRun(events.length-1)
     $('runRange').oninput=e=>seekRun(+e.target.value)
     renderCanvas()
-    seekRun(cursor)
+    seekRun(cursor,false)
   }
 
   function paint(next){
     $('journeyLog')?.remove()
     box.classList.toggle('wholeRun',next===3)
-    entryMenu.hidden=next!==3
+    entryMenu.hidden=next!==3||entries.length<2
+    $('entryName').hidden=next!==3||entries.length!==1
+    $('mapInfo').title=''
     view=next
     nodes=[];links=[];labels=[]
     box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===(view===3?2:view))))
@@ -474,7 +485,7 @@ function drawGraph(data,projectData){
     $('mapName').innerHTML=mark('root')+'<b>'+esc(projectData.name)+'</b>'
     $('symbolSelect').hidden=view===0||view===3
     $('mapInfo').textContent=!view?projectData.count+' 个文件 · '+symbols.length+' 个函数'+(projectData.limited?' · 已达上限':''):
-      view===1?'静态调用 · 最多 3 层':'静态推测 · 部分路径'
+      view===1?'谁调用了谁 · 最多 3 层':entries.length?'函数内的判断与返回':'未识别到程序入口'
     details.hidden=view!==0
     $('trace').hidden=view===0
     if(!view)structure()
@@ -489,13 +500,21 @@ function drawGraph(data,projectData){
     if(tip&&(view===1||view===2))tip.textContent=trace[0]?.tip||''
     if(tip&&!view)tip.textContent='点文件在左侧打开源码。点函数名，查看它和其他函数的关系。'
   }
-  for(const b of box.querySelectorAll('[data-mode]'))b.onclick=()=>paint(+b.dataset.mode)
+  // Keep the complete path anchored while inspecting a function in another view.
+  function selectStepFunction(){
+    const e=journey.events[cursor]
+    const d=byPath.get(e.file)?.defs.filter(d=>d.start<=e.line&&d.end>=e.line).at(-1)
+    if(d)focus=d
+  }
+  for(const b of box.querySelectorAll('[data-mode]'))b.onclick=()=>{
+    if(+b.dataset.mode===view)return
+    paint(+b.dataset.mode)
+  }
   for(const b of box.querySelectorAll('[data-view]'))b.onclick=()=>{
-    if(+b.dataset.view===2&&!view){
-      const local=byPath.get(selected)?.defs||[]
-      focus=local[0]||symbols.find(d=>files[d.f].lines.slice(d.start-1,d.end).some(l=>/^\s*require\s*\(/.test(l)))||focus
-    }else if(!view&&selected&&byPath.get(selected)?.defs?.length)focus=byPath.get(selected).defs[0]
-    paint(+b.dataset.view===2?3:+b.dataset.view)
+    const next=+b.dataset.view
+    if(next===(view===3?2:view))return
+    if(!view&&selected&&byPath.get(selected)?.defs?.length)focus=byPath.get(selected).defs[0]
+    paint(next===2&&entries.length?3:next)
   }
   $('symbolSelect').onchange=e=>{focus=symbols[+e.target.value];paint(view||1)}
   $('zoomOut').onclick=()=>zoom(scale/1.22)
@@ -544,5 +563,6 @@ function drawGraph(data,projectData){
     mounted=false;previewMapFile=null;$('desk').classList.remove('readingPair')
     runBookmark=view===3?{project,signature,key:runStart.key,cursor}:null
     $('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
-  paint(saved||entries[0]?.entry?3:0)
+  paint(entries.length?3:0)
+  if(view===3)selectStepFunction()
 }
