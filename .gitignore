@@ -6,3 +6,5 @@ node_modules/
 reading-tour*.json
 
 __pycache__/
+
+dist/

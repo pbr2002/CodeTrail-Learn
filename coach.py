@@ -1,6 +1,7 @@
 """One explicit, bounded question through the user's local ChatGPT Codex login."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,7 +34,58 @@ def binary():
     raise ValueError('找不到 Codex CLI。请安装官方 Codex CLI 并使用 ChatGPT 登录。')
 
 
-def ask(payload):
+EFFORTS = ('minimal','low','medium','high','xhigh','max','ultra','persistent')
+
+
+def models():
+    path=Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'models_cache.json'
+    try:
+        if path.stat().st_size>4_000_000:
+            return []
+        entries=json.loads(path.read_text(encoding='utf-8')).get('models',[])
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not isinstance(entries,list):
+        return []
+    out=[]
+    seen=set()
+    for item in entries:
+        if not isinstance(item,dict) or item.get('visibility')!='list':
+            continue
+        slug=item.get('slug')
+        if not isinstance(slug,str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,79}',slug) or slug in seen:
+            continue
+        offered=item.get('supported_reasoning_levels')
+        supported={x.get('effort') for x in offered if isinstance(x,dict) and isinstance(x.get('effort'),str)} if isinstance(offered,list) else set()
+        name=item.get('display_name')
+        out.append(dict(id=slug,name=name[:80] if isinstance(name,str) and name.strip() else slug,
+                        efforts=[e for e in EFFORTS if e in supported]))
+        seen.add(slug)
+        if len(out)>=40:break
+    return out
+
+
+def auto_efforts(entries):
+    common=[set(m['efforts']) for m in entries if m['efforts']]
+    return [e for e in EFFORTS if common and all(e in group for group in common)]
+
+
+def model_options(model='',effort=''):
+    if not model and not effort:
+        return []
+    entries=models()
+    if model:
+        entry=next((m for m in entries if m['id']==model),None)
+        if not entry or (effort and effort not in entry['efforts']):
+            raise ValueError('所选模型或推理强度不在本机 Codex 列表中，请重新选择。')
+    elif effort not in auto_efforts(entries):
+        raise ValueError('当前自动模型不支持这个推理强度，请重新选择。')
+    opts=['--model',model] if model else []
+    if effort:opts.extend(['-c','model_reasoning_effort="'+effort+'"'])
+    return opts
+
+
+def ask(payload, model="", effort=""):
     if not isinstance(payload,dict):
         raise ValueError('问题格式不正确。')
     values = {key:payload.get(key) for key in ('question','snippet')}
@@ -41,33 +93,45 @@ def ask(payload):
         raise ValueError('请提供问题和代码片段。')
     if len(values['question'])>1000 or len(values['snippet'])>12000:
         raise ValueError('内容太长，请只保留一个问题和必要的几行。')
+    return validate_answer(invoke(PROMPT,values,SCHEMA,model,effort))
+
+
+def validate_answer(data):
+    if not isinstance(data,dict) or not all(isinstance(data.get(k),str) for k in ('answer','example','check')) or not isinstance(data.get('steps'),list) or not all(isinstance(x,str) for x in data['steps']):
+        raise ValueError('回答格式无法识别，请重新提问。')
+    return {k:data[k][:6] if k=='steps' else data[k][:4000] for k in SCHEMA['required']}
+
+def environment():
     cli=binary()
     env={k:v for k,v in os.environ.items() if k not in (
         'OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','OPENAI_ORG_ID','OPENAI_PROJECT_ID',
         'CODEX_THREAD_ID','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_MANAGED_BY_NPM')}
+    return cli,env
+
+
+def invoke(prompt,values,format_spec,model="",effort=""):
+    opts=model_options(model,effort)
+    cli,env=environment()
     with tempfile.TemporaryDirectory(prefix='ct-question-') as scratch:
         status=subprocess.run([cli,'login','status'],cwd=scratch,env=env,capture_output=True,timeout=15)
         if status.returncode or b'logged in using chatgpt' not in (status.stdout+status.stderr).lower():
             raise ValueError('没有检测到 ChatGPT 登录。请用 codex login 登录 ChatGPT，本功能不使用 API Key。')
         schema=Path(scratch)/'format.json'
-        schema.write_text(json.dumps(SCHEMA),encoding='utf-8')
+        schema.write_text(json.dumps(format_spec),encoding='utf-8')
         result=Path(scratch)/'answer.json'
         cmd=[cli,'exec','--ephemeral','--ignore-user-config','--sandbox','read-only',
              '--skip-git-repo-check','--disable','hooks','--disable','shell_tool',
              '--disable','unified_exec','--disable','apps','-c','web_search="disabled"',
-             '--output-schema',str(schema),'--output-last-message',str(result),'-']
-        run=subprocess.run(cmd,input=(PROMPT+'\n'+json.dumps(values,ensure_ascii=False)).encode(),
+             '--output-schema',str(schema),'--output-last-message',str(result),*opts,'-']
+        run=subprocess.run(cmd,input=(prompt+'\n'+json.dumps(values,ensure_ascii=False)).encode(),
                            cwd=scratch,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=120)
         if run.returncode or not result.is_file():
             message=run.stderr.lower()
             if any(word in message for word in [b'usage limit',b'rate limit',b'quota exceeded']):
                 raise ValueError('Codex 额度或频率受限，请稍后重试。')
-            raise ValueError('Codex 暂未返回回答，请检查网络、登录与 CLI 版本。仍可用「复制 AI 讲解提问」。')
+            raise ValueError('Codex 暂未返回回答，请检查网络、登录与 CLI 版本。')
         data=json.loads(result.read_text(encoding='utf-8'))
-        if not isinstance(data,dict) or not all(isinstance(data.get(k),str) for k in ('answer','example','check')) or not isinstance(data.get('steps'),list) or not all(isinstance(x,str) for x in data['steps']):
-            raise ValueError('回答格式无法识别，请重新提问。')
-        return {k:data[k][:6] if k=='steps' else data[k][:4000] for k in SCHEMA['required']}
-
+        return data
 
 if __name__=='__main__':
     try:

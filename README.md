@@ -1,10 +1,27 @@
-# CodeTrail Learn
+# Study Code · CodeTrail Learn
+
+**Study Code 0.2.0 桌面版** 支持从学习记录继续修改代码。保存前可以查看差异、沿函数调用关系跟读，并在临时副本中验证关联测试。项目级提问和修改会先列出待发送的文件，确认后才会交给 Codex。
+
+## 在 Mac 上使用桌面版
+
+[下载源码 ZIP](https://github.com/pbr2002/CodeTrail-Learn/archive/refs/heads/main.zip) 后解压，打开终端进入项目根目录。需要 macOS 13 或更高版本和 Apple 命令行工具。
+
+```sh
+/usr/bin/python3 -B build_mac.py
+open "dist/Study Code.app"
+```
+
+首次体验可以打开 `example` 文件夹，在「项目导图」里选择 `checkOrderTotalExamples`，跟到 `total`。单步跟读基于静态分析。仅在可信项目中运行测试。在线功能需要本机 Codex CLI 和 ChatGPT 登录。
+
+[桌面版使用说明、测试范围与验证步骤](STUDY-CODE.md)
+
+## CodeTrail Learn 网页版
 
 **一行一行跟着读，跨文件也找得到回来的路。** 一个中文离线代码阅读器，给能读懂简单函数、却容易在项目里跟丢的人。
 
 Open `index.html` in a modern browser. Explore local code, trace likely calls, and build a guided reading tour. The interface and built-in lesson are in Simplified Chinese. No installation, account, API key or server is required.
 
-## 两分钟上手
+### 网页版两分钟上手
 
 [下载项目 ZIP](https://github.com/pbr2002/CodeTrail-Learn/archive/refs/heads/main.zip)，解压后双击 **index.html**。如果浏览器显示源码，先把文件保存到电脑，再用浏览器打开。
 

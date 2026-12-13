@@ -83,6 +83,7 @@ function describeChange(block){
   const n=block.before.length,m=block.after.length
   const header=n&&m?'把原来的 '+n+' 行换成 '+m+' 行':m?'加入 '+m+' 行':'移除 '+n+' 行'
   const guides=[
+    [/\brequire\s*\(/,'核对参数限制','require 会检查括号里的条件。不满足时会抛出异常，后面的计算就不会继续。','哪个输入刚好能通过检查？再小一点会怎样？'],
     [/withIndex\(\)|enumerate\(/,'逐个拿出候选项','循环同时拿到位置和对应的值。先代入第一个候选，再看走到下一项需要什么条件。','如果第一项就成功返回，第二项还会被尝试吗？'],
     [/catch\s*\(|\bexcept\b/,'处理失败路径','正常计算中断后，程序可能转入异常处理。找出继续和停止的条件。','哪一种失败会直接结束？'],
     [/\b(?:assert\w*|check|expect\w*|verify)\s*\(/,'增加检查或约定','先把“期望发生什么”和“实际执行什么”分开。检查代码不一定触发业务动作。','这行在安排条件，还是验证结果？'],

@@ -12,6 +12,7 @@ function declaration(line, ext) {
   let m
   if(ext==='py') m=line.match(/^\s*(?:async\s+)?def\s+(\w+)\s*\(/)
   else if(ext.startsWith('kt')) m=line.match(/^\s*(?:[\w@.]+\s+)*fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?(\w+|`[^`]+`)\s*\(/)
+  else if(ext==='swift'||ext==='go') m=line.match(/^\s*(?:\w+\s+)*func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(/)
   else if(ext==='java') m=line.match(/^\s*(?!(?:return|throw|new|else|case)\b)(?:[\w.$<>,?[\]]+\s+)+(\w+)\s*\(/)
   else m=line.match(/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*(?:<[^>]*>)?\s*\(/)
     ||line.match(/^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=]+)?=>/)
