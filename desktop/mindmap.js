@@ -38,7 +38,7 @@ function drawGraph(data,projectData){
   let view=0,focus=preferred,selected=null,trace=[],wide=false
   let scale=1,dx=0,dy=0,nodes=[],links=[],labels=[],bounds,drag=null
   // Reading is independent of the workbench editor. Keep the graph and its
-  // playback position mounted while the left hand pane follows each step.
+  // reading position mounted while the left hand pane follows each step.
   const pair=$('mapPair'),pane=$('mapSource'),grip=$('mapGrip'),body=$('mapLines')
   let mounted=true,request=0,displayed='',activeLine=1,location=null
   function setChat(show){
@@ -102,7 +102,7 @@ function drawGraph(data,projectData){
   }
   $('compareCode').onclick=()=>pane.hidden?compare():closeSource()
   $('sourceClose').onclick=closeSource
-  $('sourceEdit').onclick=()=>{pauseRun();if(displayed)positionAt(displayed,activeLine)}
+  $('sourceEdit').onclick=()=>{if(displayed)positionAt(displayed,activeLine)}
   const resizeSource=x=>{
     const percent=Math.max(25,Math.min(65,100*x/pair.clientWidth))
     pair.style.setProperty('--source-width',percent+'%')
@@ -122,7 +122,6 @@ function drawGraph(data,projectData){
     resizeSource(pane.clientWidth+(e.key==='ArrowRight'?18:-18))
   }
   previewMapFile=name=>{
-    pauseRun()
     if(view===0){
       const target=nodes.find(n=>n.file===name)
       if(target)fileDetails(target)
@@ -380,31 +379,15 @@ function drawGraph(data,projectData){
   // The whole invocation stays on the canvas when the current file changes.
   const signature=JSON.stringify(files.map(f=>[f.path,f.sha]).sort(([a],[b])=>a.localeCompare(b)))
   const saved=runBookmark?.project===project&&runBookmark.signature===signature?runBookmark:null
-  let runStart=entries.find(d=>d.key===saved?.key)||entries[0],journey=null,cursor=saved?.cursor||0,timerId=null,speed=saved?.speed||1250
+  let runStart=entries.find(d=>d.key===saved?.key)||entries[0],journey=null,cursor=saved?.cursor||0
   const entryMenu=$('runEntry')
   entryMenu.innerHTML=entries.map((d,i)=>'<option value="'+i+'">'+esc((d.entry?'入口 · ':'从这里读 · ')+d.name+' · '+files[d.f].path+' L'+d.start)+'</option>').join('')
   entryMenu.value=String(entries.indexOf(runStart))
   entryMenu.onchange=()=>{cursor=0;runStart=entries[+entryMenu.value];paint(3)}
-  function pauseRun(){
-    if(timerId!==null)clearInterval(timerId)
-    timerId=null
-    if($('playRun'))$('playRun').textContent=cursor===journey.events.length-1?'重新播放':'▶ 播放'
-  }
-  function playRun(){
-    if(timerId!==null){pauseRun();return}
-    if(cursor===journey.events.length-1)seekRun(0)
-    if(pane.hidden)compare()
-    $('playRun').textContent='Ⅱ 暂停'
-    timerId=setInterval(()=>{
-      if(busy||document.hidden||document.querySelector('dialog[open]')){pauseRun();return}
-      seekRun(cursor+1)
-    },speed)
-  }
   function seekRun(target){
     const {events,recorded}=journey
     cursor=Math.min(events.length-1,Math.max(0,target))
     const e=events[cursor],current=nodes[e.card]
-    if(cursor===events.length-1||timerId===null)pauseRun()
     setFocus(e.file);follow(e.file,e.line)
     highlight(current,true)
     for(const b of world.querySelectorAll('[data-node]')){
@@ -433,7 +416,6 @@ function drawGraph(data,projectData){
       log.innerHTML='<b>'+(recorded?'控制台输出 · '+output.length+' / 5':'源码阅读路径')+'</b><pre>'+esc(recorded?(output.join('\n')||'等待第一轮输出…'):events.slice(Math.max(0,cursor-3),cursor+1).map(v=>v.title).join('\n'))+'</pre>'
     }
   }
-  function manualRun(target){pauseRun();seekRun(target)}
   function wholeRun(){
     const recorded=recordedJourney(runStart,files,DEMO_RECORDING)
     journey=recorded||sourceJourney(runStart,files,symbols)
@@ -442,7 +424,7 @@ function drawGraph(data,projectData){
     $('mapInfo').title=recorded?'来自与当前四份源文件完全一致的 Kotlin 示例实测。未运行你的项目。':'按保存的源码推测顺序。条件、动态调用和异步行为可能改变路径。'
     const tip=$('mapStepTip')
     if(tip){
-      tip.textContent=recorded?'这是 Kotlin 示例的一次真实运行回放。main 连续调用五次 runCase，每轮打印后都回到 main。':'按入口展开跨文件调用，并沿返回路径回到调用方。静态阅读不执行项目，分支与实际顺序可能不同。'
+      tip.textContent=recorded?'这是 Kotlin 示例的一次真实运行记录。main 连续调用五次 runCase，每轮打印后都回到 main。':'按入口展开跨文件调用，并沿返回路径回到调用方。静态阅读不执行项目，分支与实际顺序可能不同。'
       tip.insertAdjacentHTML('afterend','<div id="journeyLog"></div>')
     }
     const columns=cards.length<=4?1:cards.length<=10?3:4
@@ -458,36 +440,28 @@ function drawGraph(data,projectData){
       const x=(row>=0&&row%2===1?columns-1-slot:slot)*248
       const e=events[c.first],y=row*94+(terminal?(i===0?9:-9):0)
       const n=node(x,y,terminal?198:210,terminal?52:63,c.title,c.sub,c.kind,
-        'runNode '+(c.style||''),()=>manualRun(c.first),
+        'runNode '+(c.style||''),()=>seekRun(c.first),
         {file:e.file,line:e.line,hint:c.title+' · '+c.sub+' · '+e.file+' L'+e.line})
       if(prior)link(prior,n,{vertical:prior.x===x,arrow:true,kind:'other'})
       prior=n
     }
-    const player=$('trace')
-    player.innerHTML='<div class="row runTop"><b id="traceTitle"></b><button id="traceJump"></button><span class="grow"></span><small id="runNumber"></small></div>'+
+    const controls=$('trace')
+    controls.innerHTML='<div class="row runTop"><b id="traceTitle"></b><button id="traceJump"></button><span class="grow"></span><small id="runNumber"></small></div>'+
       '<div id="runTip"></div><pre id="traceCode"></pre>'+
       '<div class="row runKeys">'+control('runFirst','从头开始','⇤')+control('traceBack','上一步','‹')+
-      '<button id="playRun" class="primary">▶ 播放</button>'+control('traceNext','下一步','›')+
-      '<input id="runRange" type="range" aria-label="流程进度" min="0" max="'+(events.length-1)+'" value="0">'+control('runEnd','跳到结尾','⇥')+
-      '<select id="runSpeed" aria-label="播放速度"><option value="2500">0.5×</option><option value="1250">1×</option><option value="625">2×</option><option value="312">4×</option></select></div>'
-    $('runSpeed').value=String(speed)
-    $('runSpeed').onchange=e=>{
-      speed=+e.target.value
-      if(timerId!==null){pauseRun();playRun()}
-    }
-    $('traceJump').onclick=()=>{pauseRun();const v=events[cursor];preview(v.file,v.line)}
-    $('playRun').onclick=playRun
-    $('traceBack').onclick=()=>manualRun(cursor-1)
-    $('traceNext').onclick=()=>manualRun(cursor+1)
-    $('runFirst').onclick=()=>manualRun(0)
-    $('runEnd').onclick=()=>manualRun(events.length-1)
-    $('runRange').oninput=e=>manualRun(+e.target.value)
+      control('traceNext','下一步','›')+
+      '<input id="runRange" type="range" aria-label="流程进度" min="0" max="'+(events.length-1)+'" value="0">'+control('runEnd','跳到结尾','⇥')+'</div>'
+    $('traceJump').onclick=()=>{const v=events[cursor];preview(v.file,v.line)}
+    $('traceBack').onclick=()=>seekRun(cursor-1)
+    $('traceNext').onclick=()=>seekRun(cursor+1)
+    $('runFirst').onclick=()=>seekRun(0)
+    $('runEnd').onclick=()=>seekRun(events.length-1)
+    $('runRange').oninput=e=>seekRun(+e.target.value)
     renderCanvas()
     seekRun(cursor)
   }
 
   function paint(next){
-    pauseRun()
     $('journeyLog')?.remove()
     box.classList.toggle('wholeRun',next===3)
     entryMenu.hidden=next!==3
@@ -555,9 +529,8 @@ function drawGraph(data,projectData){
   },{passive:false})
   stage.onkeydown=e=>{
     if(view===3&&e.target===stage){
-      if(e.key==='ArrowRight')manualRun(cursor+1)
-      if(e.key==='ArrowLeft')manualRun(cursor-1)
-      if(e.key===' '){e.preventDefault();playRun()}
+      if(e.key==='ArrowRight')seekRun(cursor+1)
+      if(e.key==='ArrowLeft')seekRun(cursor-1)
     }
     if(e.key==='0')fit()
     if(e.key==='+'||e.key==='=')zoom(scale*1.2)
@@ -569,7 +542,7 @@ function drawGraph(data,projectData){
   observer.observe(stage)
   disposeMap=()=>{
     mounted=false;previewMapFile=null;$('desk').classList.remove('readingPair')
-    runBookmark=view===3?{project,signature,key:runStart.key,cursor,speed}:null
-    pauseRun();$('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
+    runBookmark=view===3?{project,signature,key:runStart.key,cursor}:null
+    $('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
   paint(saved||entries[0]?.entry?3:0)
 }

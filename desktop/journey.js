@@ -115,11 +115,11 @@ function recordedJourney(start,files,record){
       case 'end':
         make('结束 · main()','5 轮验证全部通过','root','origin')
         title='程序正常结束';tip='五轮都已打印结果。STOP 503 和 STOP 401 是预期输出，程序没有崩溃。';break
-      default:throw Error('无法识别回放步骤。')
+      default:throw Error('无法识别记录中的步骤。')
     }
     events.push({file,line,code:source.get(file).lines[line-1],title,tip,type,output,round,card:cards.length-1})
   }
-  return {cards,events,recorded:true,caption:'实测回放 · 5 轮 · 4 个文件'}
+  return {cards,events,recorded:true,caption:'实测记录 · 5 轮 · 4 个文件'}
 }
 
 // In e.g. save(fetch()) the inner call completes first. Match the closing
