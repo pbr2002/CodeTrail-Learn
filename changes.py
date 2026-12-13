@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -81,6 +82,8 @@ def cache_for(root):
     if hasattr(os, 'getuid') and (CACHE.stat().st_uid != os.getuid() or CACHE.stat().st_mode & 0o077):
         raise ValueError('请使用仅自己能访问的临时目录。')
     folder = CACHE / hashlib.sha256(os.fsencode(root)).hexdigest()[:20]
+    if folder.is_symlink():
+        raise ValueError('请检查临时目录。')
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.resolve() == root or root in folder.resolve().parents:
         raise ValueError('临时目录必须位于项目外。')
@@ -145,6 +148,8 @@ def make_patch(root, head, saved=None, commit=False):
                   '--no-renames', '--no-prefix', '-U0', '--', 'a', 'b', codes=(0, 1))
     if len(raw) > 8_000_000:
         raise ValueError('补丁超过 8 MB，请只导出需要的文件。')
+    # Even -U0 can include an unchanged source line in the section header.
+    raw = re.sub(rb'(?m)^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)[^\n]*', rb'\1', raw)
     return raw.decode('utf-8'), len(skipped)
 
 
@@ -189,7 +194,7 @@ def main():
     folder = cache_for(root)
     snap, report = folder / 'start.json', folder / 'Review.html'
     if action == 'clear':
-        for path in [snap, report]:
+        for path in [snap, report, folder/'Lesson.html', *folder.glob('ct-*.json')]:
             path.unlink(missing_ok=True)
         print('已清理该项目的本地起点与对照页。已打开的页面请手动关闭。')
         return

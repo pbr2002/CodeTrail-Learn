@@ -4,3 +4,5 @@
 .env*
 node_modules/
 reading-tour*.json
+
+__pycache__/

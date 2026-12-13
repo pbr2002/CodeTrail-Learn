@@ -1,0 +1,25 @@
+.lessonStrip{padding:14px 18px;margin-bottom:14px}
+.stops{display:flex;align-items:center;gap:12px;overflow:auto;margin-top:8px;position:relative}
+.lessonStop{display:flex;align-items:center;gap:10px;flex:none;text-align:left;max-width:270px;overflow-wrap:anywhere}
+.lessonStop small{display:block;font-weight:400}
+.lessonStop b{background:#e6eee8;color:var(--green);width:22px;height:22px;text-align:center;border-radius:50%;flex:none}
+.lessonStop.picked b{color:white;background:var(--green)}
+.anchorRow{box-shadow:inset 4px 0 #136250;background:#fff4bd!important}
+.behavior{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:15px}
+.behavior p,.readNote p{overflow-wrap:anywhere}
+.behavior b{color:var(--green)}
+#askQuestion{height:72px;margin:6px 0}
+#askSnippet{height:136px;font-family:var(--mono);margin-top:6px}
+.askShortcuts{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 14px}
+.askShortcuts button{font-size:12px;padding:4px 9px}
+#aiResult{margin-top:14px;overflow-wrap:anywhere}
+#aiResult ol{padding-left:22px;border-left:3px solid var(--pale);margin-left:8px}
+#aiResult li{padding:4px}
+#aiResult p{white-space:pre-wrap}
+@media(max-width:730px){.behavior{display:block}.lessonStrip{padding:10px}.lessonStop{max-width:210px}}
+.guided .pane{max-height:clamp(145px,23vh,300px);overflow:auto;position:relative}
+.guided .pane>div:first-child{position:sticky;top:0;background:inherit;z-index:1}
+.lessonStrip{scroll-margin-top:80px}
+@media(max-width:730px){.guided .pane{max-height:165px}}
+.guidedNav{border-top:1px solid var(--line)}
+@media(max-width:730px){.guidedNav{gap:5px}.guidedNav #changeNumber,.guidedNav .grow{display:none}.guidedNav button{font-size:12px;flex:auto;padding-inline:5px}}
