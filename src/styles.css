@@ -116,3 +116,28 @@ dialog:has(.network){width:min(1000px,96vw)}
 @media(max-width:1060px){#side .file{flex-shrink:0}}
 @media(max-width:730px){#center{display:contents}#tray{order:4;margin:0}.workspace>*{min-width:0}#side{order:0}#coach{order:3}.editor{order:2}#tray .tabs{flex-wrap:wrap}}
 @media(max-width:730px){#center .editor,#center #tray{width:100%}}
+[hidden]{display:none!important}
+#beginner{width:min(680px,92%);margin:clamp(26px,6vh,84px) auto}
+.starthead,.segments,.answers{display:flex;gap:10px;align-items:center}
+.starthead,.alternatives{justify-content:space-between}
+.segments span{height:5px;width:43px;border-radius:6px;background:#d9e3db}
+.segments .filled{background:var(--green)}
+#beginner h1{margin:11px 0 3px;font-size:clamp(23px,3.2vw,32px);line-height:1.45}
+.lead,.alternatives{color:var(--soft)}
+.exercise{margin:22px 0 15px;box-shadow:0 8px 28px #0b473409}
+.sample{background:#162825;color:white;padding:22px 30px}
+.sample small{color:#bbd0cb;font-family:var(--mono)}
+.sample code{display:block;margin:12px 0 3px;font-size:clamp(15px,2.4vw,19px)}
+.sample mark{background:#ffdf88;color:#212d20;padding:2px;border-radius:4px}
+.explain{padding:25px 30px 30px}
+.explain p{font-size:16px;line-height:1.85;color:#364f47}
+.explain h2{margin:22px 0 12px;font-size:17px}
+.answers button{flex:1;font-size:16px;padding:12px}
+#tip:not(:empty){margin-top:18px;padding:12px 15px;line-height:1.8;border-radius:9px}
+.correct{color:#104f40;background:#e7f5ea}
+.retry{color:#694314;background:#fff4d8}
+#advance{padding:12px;font-size:15px}
+.alternatives button{color:var(--green)}
+#routeStart{background:#e6f2ea;color:#144e42;border:1px solid #c7e2d1;padding:12px 16px;border-radius:12px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+#routeStart span{flex:1;min-width:190px;white-space:pre-wrap}
+@media(max-width:730px){.sample,.explain{padding:18px}.alternatives{flex-wrap:wrap}.segments span{width:22px}nav button{font-size:13px;padding:7px 3px}.brand{font-size:17px}#open{padding:7px 10px}}

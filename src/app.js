@@ -53,7 +53,11 @@ function editor(file,line,back=false){
 }
 function changeMode(next){
   mode=next
-  for(const id of ['lesson','project'])$(id).classList.toggle('on',id===next)
+  $('beginner').hidden=next!=='intro'
+  $('reader').hidden=next==='intro'
+  $('routeStart').hidden=next!=='project'
+  for(const id of ['intro','lesson','project'])$(id).classList.toggle('on',id===next)
+  if(next==='intro'){showIntro(introStep);return}
   $('side').classList.toggle('explorer',next==='project')
   if(mode==='lesson'){peek=null;renderLesson()}else renderMap()
 }
@@ -77,7 +81,7 @@ function tray(d){
 }
 function renderLesson(){
   const d=walk[step], f=peek??d.f,back=f!==d.f
-  put('top','<div><h1>模型调用失败后，下一步去哪？</h1><p>跟着一条模拟请求，读懂 Kotlin 的模型切换逻辑。</p></div><div class="row"><label for="case">切换场景</label><select id="case">'+cases.map(([name],i)=>'<option '+(i===scenario?'selected':'')+'>'+name+'</option>').join('')+'</select></div>')
+  put('top','<div><h1>模型调用失败后，下一步去哪？</h1><p>先看高亮行和中文解释，看懂了再点底部的「下一步」。</p></div><div class="row"><label for="case">切换场景</label><select id="case">'+cases.map(([name],i)=>'<option '+(i===scenario?'selected':'')+'>'+name+'</option>').join('')+'</select></div>')
   $('case').onchange=e=>choose(e.target.selectedIndex)
   put('side','<h3>示例文件</h3>'+demo.map((file,i)=>'<button class="file '+(f===i?'picked':'')+'" data-peek="'+i+'">'+tag(file.path)+file.path+'</button>').join('')+'<hr><h3>阅读路线</h3><div class="stages">'+phases.map((phase,i)=>{
     const first=walk.findIndex(s=>s.phase===i)
@@ -140,16 +144,30 @@ function renderMap(){
     return jump(target.f,target.start,c.name+(c.targets.length>1?' · 同名候选':''),'L'+c.line+' → '+files[target.f].path+' · L'+target.start,c.line)
   }).join('')).join('')
   put('coach','<div class="kicker">局部调用图 · 静态推测</div><p>同名匹配可能有误，请对照定义核实。</p><h3>可能从哪里来 ↓</h3><div class="edges">'+(above||'<small>未找到唯一匹配的调用方</small>')+'</div><div class="here"><strong>'+esc(s?s.name:'当前行')+'</strong><br><small>'+esc(base(file.path))+' · L'+loc.line+'</small></div><h3>↓ 可能调用谁</h3><div class="edges">'+(below||'<small>没有匹配项。可以点左侧文件继续读。</small>')+'</div><button class="wide" id="auto">从这里生成阅读路线</button><button class="wide" id="ask">生成 AI 导读提示词</button>')
-  put('tray','<div class="kicker">'+(at?'导览第 '+(tourPos+1)+' 步':'阅读足迹')+'</div><div id="trail">'+(at?esc(here.note):[...trail.slice(-4),loc].map(x=>esc(base(files[x.f].path))+':'+x.line).join(' → '))+'</div><small>'+(skipped?'已跳过 '+skipped+' 个不支持、过大或超限的文件。':'')+'不会运行导入的代码。静态关系不代表实际执行顺序。</small>')
+  put('tray','<div class="kicker">阅读足迹</div><div id="trail">'+([...trail.slice(-4),loc].map(x=>esc(base(files[x.f].path))+':'+x.line).join(' → '))+'</div><small>'+(skipped?'已跳过 '+skipped+' 个不支持、过大或超限的文件。':'')+'不会运行导入的代码。静态关系不代表实际执行顺序。</small>')
   put('bottom','<button id="back" '+(!trail.length?'disabled':'')+'>← 回到上一处</button><span class="grow"></span><span class="sub">导览 '+(tourPos+1)+' / '+tour.length+'</span><button id="pt" '+(tourPos<1?'disabled':'')+'>上一步</button><button class="solid" id="nt" '+(!tour.length?'disabled':'')+'>'+(tourPos===tour.length-1?'从头读':'下一步 →')+'</button>')
   $('back').onclick=()=>{const p=trail.pop();navTo(p.f,p.line,false)}
   $('pt').onclick=()=>tourGo(tourPos-1)
   $('nt').onclick=()=>tourGo((tourPos+1)%tour.length)
   $('network').onclick=fileMap
+  $('auto').hidden=!!s&&!tour.length
   $('auto').onclick=()=>{
     if(!s){toast('先从文件列表选一个函数。');return}
     if(tour.length&&!confirm('这会替换本次导览，请先导出需要保留的笔记。继续吗？'))return
     tour=suggestRoute(s,symbols,files);tourGo(0)
+  }
+  if(at){
+    put('routeStart','<strong>第 '+(tourPos+1)+' / '+tour.length+' 步</strong><span>'+esc(here.note)+'</span><button id="routeNext" class="solid">'+(tourPos+1===tour.length?'从头读':'下一步 →')+'</button>')
+    $('routeNext').onclick=$('nt').onclick
+  }else if(tour.length){
+    put('routeStart','<span>你刚刚离开了导览。可以继续浏览，也可以回到刚才那一步。</span><button id="resumeTour">回到导览</button>')
+    $('resumeTour').onclick=()=>tourGo(Math.max(0,tourPos))
+  }else if(s){
+    put('routeStart','<span>从 <strong>'+esc(s.name)+'</strong> 开始，跟着提示去看它调用的函数，再回到这一行。</span><button id="startRoute" class="solid">带我读这个函数 →</button>')
+    $('startRoute').onclick=$('auto').onclick
+  }else{
+    put('routeStart','<span>先在文件列表里点一个带 ↳ 的函数。也可以点一行代码，生成给 AI 的提问。</span><button id="quickAsk">问 AI 怎么读</button>')
+    $('quickAsk').onclick=()=>$('ask').click()
   }
   $('notes').onclick=notes
   $('pin').onclick=pin
@@ -223,6 +241,7 @@ function picker(){
     load([new File([$('paste').value],'snippet.'+$('lang').value)])
   }
 }
+$('intro').onclick=()=>{introStep=0;changeMode('intro')}
 $('lesson').onclick=()=>changeMode('lesson')
 $('project').onclick=()=>changeMode('project')
 $('open').onclick=picker
@@ -257,7 +276,7 @@ document.addEventListener('keydown',e=>{
 let saved
 try{saved=JSON.parse(localStorage.getItem('codetrail-demo-v1'))}catch{}
 if(Array.isArray(saved)&&Number.isInteger(saved[0])&&cases[saved[0]]&&Number.isInteger(saved[1]))choose(...saved)
-else choose(0)
+else {walk=buildWalk(0);changeMode('intro')}
 
 // One hop at a time. Track the return site in the generated tour.
 function suggestRoute(symbol,symbols,files){

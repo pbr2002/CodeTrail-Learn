@@ -44,3 +44,12 @@ console.log('OK: 5 paths, '+count+' snapshots, 5 source languages, ambiguous cal
 const kt=indexProject([{path:'Check.kt',text:'fun `one small step`() {\n    move()\n}\nfun move() = 1'}])
 assert.equal(kt.length,2)
 assert.equal(kt[1].incoming[0].line,2)
+
+const cards=vm.runInNewContext(read('src/intro.js')+';introCards')
+assert.equal(cards.length,3)
+for(const card of cards){
+  assert.ok(files[card.file].lines[card.line-1].includes(card.focus))
+  assert.ok(card.options[card.answer])
+}
+assert.ok(buildWalk(0).some(s=>s.f===3 && s.line===17))
+console.log('OK: 3 introductory questions and handoff to timeout lesson')
