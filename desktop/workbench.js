@@ -422,6 +422,7 @@ function drawTabs(){
           else {removeRight(name);await edit(name)}
         })
       }
+      else if(page==='map'&&previewMapFile)previewMapFile(name)
       else if(side==='right'){rightName=name;codexSide='right';drawTabs();renderSplit();updateContext()}
       else if(page!=='edit'||file?.name!==name)navigate(()=>edit(name))
     }
@@ -599,7 +600,7 @@ function drawFiles(){
   }
   for(const b of $('files').querySelectorAll('button[data-i]'))bindDrag(b,buttons.get(b.dataset.i))
   $('files').oncontextmenu=e=>{const b=e.target.closest('button[data-i]');if(b)tabContext(e,buttons.get(b.dataset.i))}
-  $('files').onclick=e=>{const b=e.target.closest('button[data-i]');if(b)navigate(()=>{const n=buttons.get(b.dataset.i);if(gridOpen)return locateGridFile(n);return rightTabs.has(n)?openAtRight(n):edit(n)})}
+  $('files').onclick=e=>{const b=e.target.closest('button[data-i]');if(b)navigate(()=>{const n=buttons.get(b.dataset.i);if(page==='map'&&previewMapFile)return previewMapFile(n);if(gridOpen)return locateGridFile(n);return rightTabs.has(n)?openAtRight(n):edit(n)})}
 }
 function configureSidebar(id,variable,minimum,cap,direction){
   const handle=$(id),otherSelector=direction===1?'#assistant':'aside'
@@ -910,8 +911,12 @@ async function showProjectMap(){
   const data=await api('project_map')
   const sources=await api('sources',{focus:file?.name||''})
   show('map')
-  $('main').innerHTML='<section id="graph" aria-label="项目导图"></section>'
-  intro('读懂项目导图','拖动画布移动视野，滚动缩放。点右上角展开可以看大图。',[])
+  $('main').innerHTML='<div id="mapPair"><section id="mapSource" aria-label="对照源码" hidden>'+
+    '<div class="row sourceHead"><b id="sourceName"></b><span class="grow"></span><button id="sourceEdit" title="在工作台编辑">去编辑 ↗</button><button id="sourceClose" aria-label="关闭对照源码">×</button></div>'+
+    '<div id="mapLines" tabindex="0"></div><div class="sourceFoot"><span id="sourcePos"></span><span>只读</span></div></section>'+
+    '<div id="mapGrip" role="separator" aria-label="调整源码与导图宽度" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="65" aria-valuenow="38" tabindex="0" hidden></div>'+
+    '<section id="graph" aria-label="项目导图"></section></div>'
+  intro('读懂项目导图','点节点或行号在左侧对照源码。拖动中间的分隔线调宽度，右上角可展开双栏。',[])
   $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>「实测回放」来自示例的一次运行。「静态推测」只读取已保存的源码。调用图中的虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
   drawGraph(sources,data)
   $('reloadMap').onclick=()=>navigate(showProjectMap)

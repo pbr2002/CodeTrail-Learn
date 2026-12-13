@@ -1,6 +1,6 @@
 // Offline project maps. Only numeric geometry and palette constants enter the SVG.
 // Names and code are always rendered as text.
-let disposeMap=null,runBookmark=null
+let disposeMap=null,runBookmark=null,previewMapFile=null
 function drawGraph(data,projectData){
   const {files,symbols}=buildIndex(data.files)
   const byPath=new Map(files.map(f=>[f.path,f]))
@@ -27,8 +27,9 @@ function drawGraph(data,projectData){
   const control=(id,title,content)=>'<button id="'+id+'" aria-label="'+title+'" title="'+title+'">'+content+'</button>'
   $('desk').classList.add('mapSpace')
   box.innerHTML='<div class="mapBar">'+control('mapPanel','显示文件栏',mark('panel'))+'<div class="mapViews"  aria-label="导图视图">'+
-    [[3,'完整流程'],[0,'项目结构'],[1,'函数调用'],[2,'逻辑流程']].map(([i,t])=>'<button data-view="'+i+'" '+((i===3?!entries.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
-    '</div><span class="grow"></span>'+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
+    [[0,'项目结构'],[2,'逻辑流程'],[1,'函数调用']].map(([i,t])=>'<button data-view="'+i+'" '+((i===2?!entries.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
+    '</div><span class="grow"></span>'+control('mapChat','显示或收起 Codex','Codex')+control('compareCode','对照源码',mark('source'))+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
+    '<div id="flowModes" hidden><button data-mode="3">完整流程</button><button data-mode="2" '+(symbols.length?'':'disabled')+'>单个函数</button></div>'+
     '<div class="mapSub"><div id="mapName"></div><select id="runEntry" aria-label="程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
     '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div>'+
     '<div class="mapZoom">'+control('zoomOut','缩小','−')+control('zoomLabel','恢复原始大小','100%')+control('zoomIn','放大','+')+control('fitMap','适应窗口',mark('fit'))+'</div></div>'+
@@ -36,6 +37,100 @@ function drawGraph(data,projectData){
   const stage=$('mapStage'),world=$('mapWorld'),details=$('mapDetails')
   let view=0,focus=preferred,selected=null,trace=[],wide=false
   let scale=1,dx=0,dy=0,nodes=[],links=[],labels=[],bounds,drag=null
+  // Reading is independent of the workbench editor. Keep the graph and its
+  // playback position mounted while the left hand pane follows each step.
+  const pair=$('mapPair'),pane=$('mapSource'),grip=$('mapGrip'),body=$('mapLines')
+  let mounted=true,request=0,displayed='',activeLine=1,location=null
+  function setChat(show){
+    $('desk').classList.toggle('readingPair',!show)
+    $('mapChat').setAttribute('aria-pressed',String(show))
+  }
+  $('mapChat').hidden=true
+  $('mapChat').onclick=()=>setChat($('desk').classList.contains('readingPair'))
+  function closeSource(){
+    setChat(true)
+    $('mapChat').hidden=true
+    request++
+    pane.hidden=grip.hidden=true
+    $('compareCode').setAttribute('aria-pressed','false')
+  }
+  async function preview(name,line=1){
+    if(!name||!mounted)return
+    const token=++request
+    if(pane.hidden){
+      $('mapChat').hidden=false
+      setChat(false)
+    }
+    pane.hidden=grip.hidden=false
+    $('compareCode').setAttribute('aria-pressed','true')
+    $('sourceName').textContent=name
+    $('sourceName').title=name
+    $('sourceEdit').disabled=true
+    if(displayed!==name){
+      displayed=''
+      $('sourcePos').textContent=''
+      body.textContent='正在读取…'
+      try{
+        const f=byPath.get(name)||await api('read',{name})
+        if(!mounted||token!==request)return
+        const lines=f.lines||f.text.split(/\r?\n/)
+        body.innerHTML=lines.map((text,i)=>'<div class="sourceRow" data-line="'+(i+1)+'"><code>'+syntax(text).slice(0,-1)+'</code></div>').join('')
+        displayed=name
+        body.scrollTop=body.scrollLeft=0
+      }catch(e){
+        if(mounted&&token===request)body.textContent=e.message||'无法读取此文件'
+        return
+      }
+    }
+    activeLine=line
+    $('sourceEdit').disabled=false
+    $('sourcePos').textContent='L'+line+' · 已保存版本'
+    body.querySelector('.currentLine')?.classList.remove('currentLine')
+    const row=body.children[line-1]
+    if(!row)return
+    row.classList.add('currentLine')
+    const y=row.offsetTop-body.scrollTop
+    if(y<28||y+row.offsetHeight>body.clientHeight-28)body.scrollTop=row.offsetTop-body.clientHeight*.36
+  }
+  function follow(name,line){
+    location={name,line}
+    if(!pane.hidden)preview(name,line)
+  }
+  function compare(){
+    if(location?.name)preview(location.name,location.line)
+    else if(files.length)preview(files[0].path)
+  }
+  $('compareCode').onclick=()=>pane.hidden?compare():closeSource()
+  $('sourceClose').onclick=closeSource
+  $('sourceEdit').onclick=()=>{pauseRun();if(displayed)positionAt(displayed,activeLine)}
+  const resizeSource=x=>{
+    const percent=Math.max(25,Math.min(65,100*x/pair.clientWidth))
+    pair.style.setProperty('--source-width',percent+'%')
+    grip.setAttribute('aria-valuenow',Math.round(percent))
+  }
+  grip.onpointerdown=e=>{
+    if(e.button!==0)return
+    e.preventDefault()
+    grip.setPointerCapture(e.pointerId)
+    grip.onpointermove=m=>resizeSource(m.clientX-pair.getBoundingClientRect().left)
+  }
+  grip.onlostpointercapture=()=>{grip.onpointermove=null}
+  grip.ondblclick=()=>resizeSource(pair.clientWidth*.38)
+  grip.onkeydown=e=>{
+    if(!['ArrowRight','ArrowLeft'].includes(e.key))return
+    e.preventDefault()
+    resizeSource(pane.clientWidth+(e.key==='ArrowRight'?18:-18))
+  }
+  previewMapFile=name=>{
+    pauseRun()
+    if(view===0){
+      const target=nodes.find(n=>n.file===name)
+      if(target)fileDetails(target)
+    }
+    location={name,line:1}
+    setFocus(name)
+    preview(name)
+  }
   const pages=new Map(),closed=new Set()
   const node=(x,y,w,h,title,sub,kind,style,action,extra={})=>{
     const n={id:nodes.length,x,y,w,h,title,sub,kind,style,action,...extra}
@@ -88,8 +183,11 @@ function drawGraph(data,projectData){
       labels.map(l=>'<span class="edgeLabel" style="'+place(l)+'">'+esc(l.title)+'</span>').join('')
     for(const b of world.querySelectorAll('[data-node]')){
       const n=nodes[+b.dataset.node]
-      b.onclick=()=>{if(!busy)n.action?.(n)}
-      if(n.file&&view!==1)b.ondblclick=()=>positionAt(n.file,n.line||1)
+      b.onclick=()=>{
+        if(busy)return
+        n.action?.(n)
+        if(n.file&&pane.hidden)compare()
+      }
       b.onfocus=()=>{
         if(!b.matches(':focus-visible'))return
         const x=dx+scale*n.x,y=dy+scale*n.y
@@ -112,11 +210,12 @@ function drawGraph(data,projectData){
   }
   function fileDetails(n){
     selected=n?.file||null;setFocus(selected);highlight(n)
+    if(selected)follow(selected,1)
     const defs=byPath.get(selected)?.defs||[]
-    details.innerHTML=n?'<div class="row"><strong>'+esc(selected)+'</strong><span class="grow"></span><button class="line" id="mapOpenFile">打开源码 ↗</button></div>'+
+    details.innerHTML=n?'<div class="row"><strong>'+esc(selected)+'</strong><span class="grow"></span><button class="line" id="mapOpenFile">左侧查看源码</button></div>'+
       '<div class="mapFuncs">'+defs.map(d=>'<button data-fn="'+d.id+'">'+esc(d.name)+'()</button>').join('')+'</div>':
-      '<b>'+esc(projectData.name)+'</b><p>点分支折叠或展开，点文件查看函数，双击文件打开源码。</p>'
-    if(n)$('mapOpenFile').onclick=()=>positionAt(selected,1)
+      '<b>'+esc(projectData.name)+'</b><p>点分支折叠或展开，点文件在左侧查看源码和函数。</p>'
+    if(n)$('mapOpenFile').onclick=()=>preview(selected,1)
     for(const b of details.querySelectorAll('[data-fn]'))b.onclick=()=>{focus=symbols[+b.dataset.fn];paint(1)}
   }
   function structure(){
@@ -164,7 +263,7 @@ function drawGraph(data,projectData){
   function calls(){
     // Expand unique calls in source order, with a finite budget for recursive/large graphs.
     const fnNode=(d,x,y,kind,extra='')=>node(x,y,188,56,d.name,base(files[d.f].path)+' · L'+d.start,kind,'fn '+extra,()=>{
-      if(d===focus)positionAt(files[d.f].path,d.start)
+      if(d===focus)preview(files[d.f].path,d.start)
       else {focus=d;paint(1)}
     },{symbol:d.id,file:files[d.f].path,line:d.start,hint:label(d)})
     const parents=[...new Set(focus.incoming.map(c=>c.id))].slice(0,4)
@@ -264,11 +363,11 @@ function drawGraph(data,projectData){
   }
   function moveTo(i){
     const v=trace[i]
-    setFocus(v.file)
+    setFocus(v.file);follow(v.file,v.line)
     const traceView=$('trace')
     traceView.innerHTML='<div class="row"><b id="traceTitle">'+esc(v.title)+'</b><small>'+ (i+1)+' / '+trace.length+'</small><span class="grow"></span><button id="traceBack" '+(i?'':'disabled')+'>上一步</button><button class="line" id="traceNext" '+(trace.length===1?'disabled':'')+'>'+(i===trace.length-1?'从头读':'下一步 →')+'</button></div>'+
-      '<pre id="traceCode">'+esc(v.code.trim())+'</pre><div class="row"><button id="traceJump">'+esc(v.file)+' · L'+v.line+' ↗</button><span class="grow"></span><small>静态跟读</small></div>'
-    $('traceJump').onclick=()=>positionAt(v.file,v.line)
+      '<pre id="traceCode">'+esc(v.code.trim())+'</pre><div class="row"><button id="traceJump">'+esc(v.file)+' · L'+v.line+' ←</button><span class="grow"></span><small>静态跟读</small></div>'
+    $('traceJump').onclick=()=>preview(v.file,v.line)
     $('traceBack').onclick=()=>moveTo(i-1)
     $('traceNext').onclick=()=>moveTo((i+1)%trace.length)
     let n=nodes.find(x=>x.traceIndex===i)
@@ -294,6 +393,7 @@ function drawGraph(data,projectData){
   function playRun(){
     if(timerId!==null){pauseRun();return}
     if(cursor===journey.events.length-1)seekRun(0)
+    if(pane.hidden)compare()
     $('playRun').textContent='Ⅱ 暂停'
     timerId=setInterval(()=>{
       if(busy||document.hidden||document.querySelector('dialog[open]')){pauseRun();return}
@@ -305,7 +405,7 @@ function drawGraph(data,projectData){
     cursor=Math.min(events.length-1,Math.max(0,target))
     const e=events[cursor],current=nodes[e.card]
     if(cursor===events.length-1||timerId===null)pauseRun()
-    setFocus(e.file)
+    setFocus(e.file);follow(e.file,e.line)
     highlight(current,true)
     for(const b of world.querySelectorAll('[data-node]')){
       const i=+b.dataset.node
@@ -319,7 +419,7 @@ function drawGraph(data,projectData){
     }
     $('traceTitle').textContent=e.title
     $('traceCode').textContent=e.code.trim()
-    $('traceJump').textContent=e.file+' · L'+e.line+' ↗'
+    $('traceJump').textContent=e.file+' · L'+e.line+' ←'
     $('runTip').textContent=e.tip
     $('runNumber').textContent=(cursor+1)+' / '+events.length
     $('runRange').value=cursor
@@ -375,7 +475,7 @@ function drawGraph(data,projectData){
       speed=+e.target.value
       if(timerId!==null){pauseRun();playRun()}
     }
-    $('traceJump').onclick=()=>{pauseRun();const v=events[cursor];positionAt(v.file,v.line)}
+    $('traceJump').onclick=()=>{pauseRun();const v=events[cursor];preview(v.file,v.line)}
     $('playRun').onclick=playRun
     $('traceBack').onclick=()=>manualRun(cursor-1)
     $('traceNext').onclick=()=>manualRun(cursor+1)
@@ -393,7 +493,9 @@ function drawGraph(data,projectData){
     entryMenu.hidden=next!==3
     view=next
     nodes=[];links=[];labels=[]
-    box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===view)))
+    box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===(view===3?2:view))))
+    $('flowModes').hidden=view<2
+    box.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.mode===view)))
     $('mapName').hidden=view!==0
     $('mapName').innerHTML=mark('root')+'<b>'+esc(projectData.name)+'</b>'
     $('symbolSelect').hidden=view===0||view===3
@@ -411,14 +513,15 @@ function drawGraph(data,projectData){
     }
     const tip=$('mapStepTip')
     if(tip&&(view===1||view===2))tip.textContent=trace[0]?.tip||''
-    if(tip&&!view)tip.textContent='选择文件可以查看其中的函数。点函数名，继续看它和其他函数的关系。'
+    if(tip&&!view)tip.textContent='点文件在左侧打开源码。点函数名，查看它和其他函数的关系。'
   }
+  for(const b of box.querySelectorAll('[data-mode]'))b.onclick=()=>paint(+b.dataset.mode)
   for(const b of box.querySelectorAll('[data-view]'))b.onclick=()=>{
     if(+b.dataset.view===2&&!view){
       const local=byPath.get(selected)?.defs||[]
       focus=local[0]||symbols.find(d=>files[d.f].lines.slice(d.start-1,d.end).some(l=>/^\s*require\s*\(/.test(l)))||focus
     }else if(!view&&selected&&byPath.get(selected)?.defs?.length)focus=byPath.get(selected).defs[0]
-    paint(+b.dataset.view)
+    paint(+b.dataset.view===2?3:+b.dataset.view)
   }
   $('symbolSelect').onchange=e=>{focus=symbols[+e.target.value];paint(view||1)}
   $('zoomOut').onclick=()=>zoom(scale/1.22)
@@ -433,7 +536,7 @@ function drawGraph(data,projectData){
   }
   $('wideMap').onclick=()=>{
     wide=!wide
-    box.classList.toggle('wideMap',wide)
+    pair.classList.toggle('wideMap',wide)
     $('wideMap').title=wide?'退出大图 (Esc)':'展开画布'
     $('wideMap').setAttribute('aria-label',$('wideMap').title)
     $('wideMap').setAttribute('aria-pressed',String(wide));fit()
@@ -465,6 +568,7 @@ function drawGraph(data,projectData){
   const observer=new ResizeObserver(fit)
   observer.observe(stage)
   disposeMap=()=>{
+    mounted=false;previewMapFile=null;$('desk').classList.remove('readingPair')
     runBookmark=view===3?{project,signature,key:runStart.key,cursor,speed}:null
     pauseRun();$('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
   paint(saved||entries[0]?.entry?3:0)
