@@ -54,9 +54,11 @@ function editor(file,line,back=false){
 function changeMode(next){
   mode=next
   $('beginner').hidden=next!=='intro'
-  $('reader').hidden=next==='intro'
+  $('reader').hidden=next==='intro'||next==='changes'
+  $('diffView').hidden=next!=='changes'
   $('routeStart').hidden=next!=='project'
-  for(const id of ['intro','lesson','project'])$(id).classList.toggle('on',id===next)
+  for(const id of ['intro','lesson','project','changes'])$(id).classList.toggle('on',id===next)
+  if(next==='changes'){renderDiffHome();return}
   if(next==='intro'){showIntro(introStep);return}
   $('side').classList.toggle('explorer',next==='project')
   if(mode==='lesson'){peek=null;renderLesson()}else renderMap()
@@ -244,6 +246,7 @@ function picker(){
 $('intro').onclick=()=>{introStep=0;changeMode('intro')}
 $('lesson').onclick=()=>changeMode('lesson')
 $('project').onclick=()=>changeMode('project')
+$('changes').onclick=()=>changeMode('changes')
 $('open').onclick=picker
 $('close').onclick=()=>$('modal').close()
 $('modal').onclose=()=>{batch++;put('content','')}
@@ -277,6 +280,10 @@ let saved
 try{saved=JSON.parse(localStorage.getItem('codetrail-demo-v1'))}catch{}
 if(Array.isArray(saved)&&Number.isInteger(saved[0])&&cases[saved[0]]&&Number.isInteger(saved[1]))choose(...saved)
 else {walk=buildWalk(0);changeMode('intro')}
+if(embeddedReview){
+  try{openPatch(embeddedReview)}
+  catch(e){changeMode('changes');toast(e.message)}
+}else if(location.hash==='#changes')changeMode('changes')
 
 // One hop at a time. Track the return site in the generated tour.
 function suggestRoute(symbol,symbols,files){

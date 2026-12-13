@@ -1,0 +1,39 @@
+.diff-home{max-width:680px;margin:5vh auto}
+.diff-home>p,.pick-diff p,.readNote p{font-size:15px;color:#405852;line-height:1.8;margin:8px 0 16px}
+.pick-diff,.readNote{padding:22px 25px;margin-top:16px}
+.pick-diff summary{color:var(--green);font-weight:600;margin-top:15px}
+#patchFile{width:100%}
+.diffHeading{margin:23px 0 17px;flex-wrap:wrap}
+.diffHeading .kicker{letter-spacing:.4px}
+.reviewGrid{display:grid;grid-template-columns:clamp(216px,20vw,300px) minmax(0,1fr);gap:17px;align-items:start}
+.changeSide{padding:15px}
+.changeSide progress{display:block;width:100%;height:7px;accent-color:var(--green);margin:9px 0 16px}
+.changeSide input,.changeSide select{width:100%;font-size:13px;margin-bottom:8px}
+#changeList{position:relative;max-height:52vh;overflow:auto}
+.changeLink{display:block;width:100%;text-align:left;padding:10px;border:0;font-size:13px;overflow-wrap:anywhere}
+.changeLink small,.changeLink strong{display:block}
+.changeLink small{font-weight:400;margin-top:3px}
+.diffBody{min-width:0}
+.diffBody>.sub{padding:10px 4px}
+.diffName{padding:14px 19px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.diffName .row{flex-wrap:wrap;justify-content:space-between}
+.diffName strong{font:600 15px var(--mono)}
+.diffName span{color:var(--soft);font-size:13px}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pane{padding-bottom:14px;min-width:0}
+.pane>div:first-child{display:flex;gap:10px;align-items:center;padding:12px 16px}
+.pane p{color:var(--soft);margin:14px 17px}
+.minus{background:#fffaf8;color:#8e3735}
+.plus{background:#f5fcf8;color:#125f46;border-left:1px solid var(--line)}
+.patchLine{display:flex;gap:9px;padding:4px 12px;background:#fce9e5;align-items:baseline}
+.plus .patchLine{background:#def3e6}
+.patchLine code{white-space:pre-wrap;tab-size:2;color:#202e2b;overflow-wrap:anywhere}
+.patchLine i{font:12px var(--mono);min-width:38px;text-align:right;user-select:none}
+.readNote h2{margin-top:8px}
+.readNote .row{flex-wrap:wrap}
+.promptLine{padding:10px 15px;border-radius:10px;background:#f1f5eb;margin:12px 0 17px}
+#changeNumber{font-family:var(--mono)}
+@media(max-width:960px){.reviewGrid{grid-template-columns:minmax(0,1fr);gap:10px}.changeSide{padding:10px}.changeSide progress{margin:5px 0 8px}.changeSide input,.changeSide select{width:49%}#changeList{display:flex;gap:6px}.changeLink{flex:0 0 185px}nav{margin-left:0}nav button{padding:6px}}
+@media(max-width:730px){.compare{grid-template-columns:1fr}.diffHeading{margin:12px 0}.diffHeading>div{width:100%}.plus{border:0}.readNote,.pick-diff{padding:15px}.diffName{padding:11px}.readNote .row button{font-size:13px;padding:7px}.diff-home{margin-top:22px}.patchLine{padding-inline:4px}.patchLine code{font-size:12px}nav button{padding:5px 0;white-space:nowrap}.diffHeading .grow{display:none}}
+.snippet{background:#162825;color:#fff;padding:16px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+#byLine{padding:6px 12px}
