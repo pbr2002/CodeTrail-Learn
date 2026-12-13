@@ -27,11 +27,11 @@ function drawGraph(data,projectData){
   const control=(id,title,content)=>'<button id="'+id+'" aria-label="'+title+'" title="'+title+'">'+content+'</button>'
   $('desk').classList.add('mapSpace')
   box.innerHTML='<div class="mapBar">'+control('mapPanel','显示文件栏',mark('panel'))+'<div class="mapViews"  aria-label="导图视图">'+
-    [[0,'项目结构'],[2,'逻辑流程'],[1,'函数调用']].map(([i,t])=>'<button data-view="'+i+'" '+((i===2?!entries.length&&!symbols.length:i&&!symbols.length)?'disabled':'')+'>'+t+'</button>').join('')+
-    '</div><span class="grow"></span>'+control('mapChat','显示或收起 Codex','Codex')+control('compareCode','对照源码',mark('source'))+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
-    '<div id="flowModes" hidden><button data-mode="3" '+(entries.length?'':'disabled title="未识别到程序入口"')+'>完整流程</button><button data-mode="2" '+(symbols.length?'':'disabled')+'>函数内部</button></div>'+
-    '<div class="mapSub"><div id="mapName"></div><span id="entryName" hidden></span><select id="runEntry" aria-label="切换程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select><small id="mapInfo"></small></div>'+
-    '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div>'+
+    [[0,'项目结构'],[2,'逻辑流程'],[1,'函数调用']].map(([i,t])=>'<button data-view="'+i+'" '+(i===1&&!symbols.length?'disabled':'')+'>'+t+'</button>').join('')+
+    '</div><span class="grow"></span>'+control('mapChat','收起 Codex','收起 Codex')+control('compareCode','对照源码',mark('source'))+control('reloadMap','重新扫描',icon('refresh'))+control('wideMap','展开画布',mark('expand'))+'</div>'+
+    '<div class="mapSub"><div id="mapName"></div><span id="entryName" hidden></span><select id="runEntry" aria-label="切换程序入口" hidden></select><select id="symbolSelect" aria-label="选择要读的函数">'+ordered.map(d=>'<option value="'+d.id+'">'+esc(label(d))+'</option>').join('')+'</select>'+control('functionDetail','查看函数内部','看函数内部')+'<small id="mapInfo"></small></div>'+
+    '<div class="logicBar" id="logicBar" hidden><div class="logicTabs" aria-label="阅读方式">'+control('branchOverview','查看分支总览','分支总览')+control('branchReplay','查看运行回放','运行回放')+'</div>'+control('backControlEntry','返回入口图','返回入口图')+'<select id="replayCase" aria-label="选择测试用例" hidden><option value="1">1 · 超时，切换成功</option><option value="2">2 · A 直接成功</option><option value="3">3 · 429，切换成功</option><option value="4">4 · 候选用尽</option><option value="5">5 · 401，立即停止</option><option value="0">完整测试记录 · 五轮</option></select></div>'+
+    '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div><div id="mapEmpty" hidden></div>'+
     '<div class="mapZoom">'+control('zoomOut','缩小','−')+control('zoomLabel','恢复原始大小','100%')+control('zoomIn','放大','+')+control('fitMap','适应窗口',mark('fit'))+'</div></div>'+
     '<div id="mapDetails"></div><div id="trace" hidden></div>'
   const stage=$('mapStage'),world=$('mapWorld'),details=$('mapDetails')
@@ -43,13 +43,15 @@ function drawGraph(data,projectData){
   let mounted=true,request=0,displayed='',activeLine=1,location=null
   function setChat(show){
     $('desk').classList.toggle('readingPair',!show)
+    const label=show?'收起 Codex':'显示 Codex'
+    $('mapChat').textContent=label
+    $('mapChat').title=label
+    $('mapChat').setAttribute('aria-label',label)
     $('mapChat').setAttribute('aria-pressed',String(show))
   }
-  $('mapChat').hidden=true
+  setChat(true)
   $('mapChat').onclick=()=>setChat($('desk').classList.contains('readingPair'))
   function closeSource(){
-    setChat(true)
-    $('mapChat').hidden=true
     request++
     pane.hidden=grip.hidden=true
     $('compareCode').setAttribute('aria-pressed','false')
@@ -57,10 +59,6 @@ function drawGraph(data,projectData){
   async function preview(name,line=1){
     if(!name||!mounted)return
     const token=++request
-    if(pane.hidden){
-      $('mapChat').hidden=false
-      setChat(false)
-    }
     pane.hidden=grip.hidden=false
     $('compareCode').setAttribute('aria-pressed','true')
     $('sourceName').textContent=name
@@ -175,7 +173,7 @@ function drawGraph(data,projectData){
     const place=n=>'left:'+(n.x-n.w/2)+'px;top:'+(n.y-n.h/2)+'px;width:'+n.w+'px;height:'+n.h+'px;--tone:'+palette[n.kind]
     world.innerHTML='<svg class="mapLines" width="1" height="1" fill="none" aria-hidden="true"><defs>'+defs+'</defs>'+paths+'</svg>'+
       nodes.map(n=>'<button data-node="'+n.id+'" class="mapNode '+n.style+'" style="'+place(n)+'" title="'+esc(n.hint||[n.title,n.sub].filter(Boolean).join(' · '))+'"'+
-        (n.file?' data-map-file="'+esc(n.file)+'"':'')+(n.symbol!==undefined?' data-symbol="'+n.symbol+'"':'')+
+        (n.file?' data-map-file="'+esc(n.file)+'"':'')+(n.staticType?' data-flow-kind="'+n.staticType+'"':'')+(n.symbol!==undefined?' data-symbol="'+n.symbol+'"':'')+
         (n.open!==undefined?' aria-expanded="'+n.open+'"':'')+'>'+
         (n.style==='topic'||n.style==='hub'?mark(n.kind):'')+'<span><b>'+esc(n.title)+'</b>'+(n.sub?'<small>'+esc(n.sub)+'</small>':'')+'</span>'+
         (n.style==='topic'?'<i>'+(n.open?'−':'+')+'</i>':'')+'</button>').join('')+
@@ -379,6 +377,17 @@ function drawGraph(data,projectData){
   const signature=JSON.stringify(files.map(f=>[f.path,f.sha]).sort(([a],[b])=>a.localeCompare(b)))
   const saved=runBookmark?.project===project&&runBookmark.signature===signature?runBookmark:null
   let runStart=entries.find(d=>d.key===saved?.key)||entries[0],journey=null,cursor=saved?.cursor||0
+  let reading=saved?.reading||'overview',round=saved?.round??1
+  let recording=runStart?recordedJourney(runStart,files,DEMO_RECORDING):null
+  const caseMenu=$('replayCase')
+  caseMenu.value=String(round)
+  function switchReading(next){
+    if(reading===next)return
+    reading=next;paint(3)
+  }
+  $('branchOverview').onclick=()=>switchReading('overview')
+  $('branchReplay').onclick=()=>switchReading('replay')
+  caseMenu.onchange=()=>{round=+caseMenu.value;cursor=0;paint(3)}
   const entryMenu=$('runEntry')
   const entryLabel=d=>'程序入口 · '+d.name+(d.script?'':'()')+' · '+files[d.f].path+' L'+d.start
   if(entries.length===1){
@@ -388,31 +397,223 @@ function drawGraph(data,projectData){
     entryMenu.innerHTML=entries.map((d,i)=>'<option value="'+i+'">'+esc(entryLabel(d))+'</option>').join('')
   }
   entryMenu.value=String(entries.indexOf(runStart))
-  entryMenu.onchange=()=>{cursor=0;runStart=entries[+entryMenu.value];paint(3);selectStepFunction()}
+  entryMenu.onchange=()=>{
+    drill=null;cursor=0;runStart=entries[+entryMenu.value];recording=recordedJourney(runStart,files,DEMO_RECORDING)
+    paint(3);if(reading==='replay')selectStepFunction()
+  }
+
+  function demoGraph(take){
+    const route='RouteTest.kt',router='Router.kt'
+    const refs={
+      start:[route,17],setup:[route,2],choose:[router,5],request:[router,8],
+      status:['FakeServer.kt',15],eligibility:[router,10],candidate:[router,11],
+      retry:[router,6],answer:[router,8],stop:[router,12],caught:[route,10],
+      verify:[route,12],end:[route,23]
+    }
+    const add=(key,x,y,title,sub,kind,style='branchNode')=>{
+      const [file,line]=refs[key]
+      return node(x,y,style==='decision'?202:172,style==='decision'?71:48,title,sub,kind,style,n=>take(key,n),{file,line,branchKey:key})
+    }
+    const start=add('start',0,0,'测试入口 · main()','依次运行五个测试用例','root','origin')
+    const setup=add('setup',0,65,'准备当前用例','构造配置与模拟响应','test')
+    const choose=add('choose',0,130,'读取候选模型','Config → [A, B]','source')
+    const request=add('request',0,195,'请求当前模型','先请求 A','source')
+    const status=add('status',0,275,'请求成功？','','config','decision')
+    const answer=add('answer',276,275,'返回 OK','交还给 runCase','entry')
+    const eligibility=add('eligibility',0,375,'错误允许切换？','','config','decision')
+    const candidate=add('candidate',0,475,'还有候选模型？','','config','decision')
+    const retry=add('retry',-276,475,'尝试下一个','B 是本例最后一个候选','source')
+    const stop=add('stop',276,475,'抛出 Failure','不再请求模型','warn')
+    const caught=add('caught',276,551,'转成 STOP + 错误码','runCase 接住异常','warn')
+    const verify=add('verify',0,631,'校验并打印结果','回到 main，继续下一轮','test')
+    const end=add('end',0,704,'五轮结束','测试程序退出','root','origin')
+    const edge=(a,b,{text='',x=0,y=0,path='',horizontal=false,kind=b.kind}={})=>{
+      link(a,b,{arrow:true,vertical:!horizontal,path,kind})
+      if(text)labels.push({title:text,x,y,w:text.length*14+12,h:22,kind})
+    }
+    edge(start,setup);edge(setup,choose);edge(choose,request);edge(request,status)
+    edge(status,answer,{text:'是',x:157,y:275,horizontal:true})
+    edge(status,eligibility,{text:'失败',x:0,y:325,kind:'warn'})
+    edge(eligibility,candidate,{text:'超时 / 429 / 503',x:0,y:425,kind:'source'})
+    edge(eligibility,stop,{text:'否，如 401',x:276,y:375,kind:'warn',path:'M102 375 H264 Q276 375 276 387 V449'})
+    edge(candidate,retry,{text:'是',x:-157,y:475,horizontal:true})
+    edge(candidate,stop,{text:'否',x:157,y:475,horizontal:true})
+    edge(retry,request,{text:'重试',x:-276,y:399,path:'M-276 451 V195 H-88'})
+    edge(stop,caught);edge(caught,verify)
+    edge(answer,verify,{path:'M362 275 H411 V631 H88'})
+    edge(verify,end,{text:'五轮都完成后',x:0,y:667})
+    edge(verify,setup,{text:'下一轮',x:425,y:125,kind:'test',path:'M86 643 Q105 653 121 653 H429 Q451 653 451 631 V86 Q451 65 430 65 H88'})
+    labels.push({title:'',x:452,y:480,w:2,h:2,kind:'source'})
+    renderCanvas()
+  }
+  function nodeDetail(n,tip){
+    highlight(n,true)
+    setFocus(n.file);follow(n.file,n.line)
+    const d=byPath.get(n.file)?.defs.filter(d=>d.start<=n.line&&d.end>=n.line).at(-1)
+    if(d)focus=d
+    const code=byPath.get(n.file)?.lines[n.line-1]||''
+    $('trace').innerHTML='<div class="row runTop"><b id="traceTitle">'+esc(n.title)+'</b><button id="traceJump">'+esc(n.file+' · L'+n.line+' ←')+'</button></div><div id="runTip">'+esc(tip)+'</div><pre id="traceCode">'+esc(code.trim())+'</pre>'
+    $('traceJump').onclick=()=>preview(n.file,n.line)
+  }
+  $('backControlEntry').onclick=()=>{drill=null;paint(3)}
+  let drill=null
+  function entryControl(){
+    if(!runStart)return null
+    const file=files[runStart.f]
+    if(file.flow){
+      if(runStart.script)return {name:runStart.name,line:runStart.start,body:file.flow.script}
+      return file.flow.functions.find(f=>f.line===runStart.start&&f.name===runStart.name)||null
+    }
+    return /\.kts?$/i.test(file.path)&&!runStart.script?kotlinFlow(file,runStart):null
+  }
+  function localTarget(file, name, current){
+    if(file.flow){
+      const candidates=file.flow.functions.filter(f=>f.name===name&&f.line!==current.line)
+        .map(model=>({file,model}))
+      const [binding,member]=name.split('.')
+      for(const imp of file.flow.imports.filter(imp=>imp.name===binding&&Boolean(imp.member)!==Boolean(member))){
+        const folder=file.path.split('/').slice(0,-1)
+        if(imp.level>folder.length+1)continue
+        const prefix=imp.level?folder.slice(0,folder.length-(imp.level-1)):[]
+        const path=prefix.concat(imp.module?imp.module.split('.'):[]).join('/')
+        const moduleFiles=[path+'.py',path?path+'/__init__.py':'__init__.py'].map(p=>byPath.get(p)).filter(Boolean)
+        for(const dest of moduleFiles)
+          for(const model of dest.flow?.functions||[])
+            if(model.name===(imp.member||member))candidates.push({file:dest,model})
+      }
+      return candidates.length===1?candidates[0]:null
+    }
+    const pkg=f=>f.text.match(/^\\s*package\\s+([\\w.]+)/m)?.[1]||''
+    const candidates=files.filter(f=>/\\.kts?$/i.test(f.path)&&pkg(f)===pkg(file)).flatMap(f=>f.defs.filter(d=>!d.indent&&d.name===name&&!(f===file&&d.start===current.line)).map(d=>({file:f,def:d})))
+    if(candidates.length!==1)return null
+    const c=candidates[0],model=kotlinFlow(c.file,c.def)
+    return model?{file:c.file,model}:null
+  }
+  function renderControl(model){
+    const file=drill?.file||files[runStart.f]
+    const current=drill?.model||model
+    const graph=controlGraph(current.body,current.line,drill?'函数 · '+current.name:'程序入口 · '+current.name)
+    const message='根据已保存的源码画出分支，未运行此项目。箭头按源码结构标示分支，不判断这次会走哪边。'+
+      (graph.partial?' 图中标出的复杂路径或超出上限的内容未展开。':' 异常和动态调用只有能静态区分时才显示。')
+    const tip=$('mapStepTip')
+    if(tip)tip.textContent=message
+    $('mapInfo').textContent=graph.partial?'静态分支 · 部分未展开':'静态分支 · 未执行'
+    $('mapInfo').title=message
+    const colors={origin:'root',end:'root',if:'config',loop:'config',call:'source',return:'entry',raise:'warn',opaque:'warn',break:'config',continue:'config',join:'other',step:'other'}
+    const elems=graph.nodes.map(s=>{
+      const isDecision=s.kind==='if'||s.kind==='loop'
+      const code=file.lines[s.line-1]?.trim()
+      const loc=base(file.path)+' · L'+s.line
+      const open=(n)=>{
+        const explanation=s.kind==='opaque'?'这段源码不在已支持的结构内。程序可能继续、跳转或退出，图不猜测。':
+          isDecision?'检查条件，再沿「是／否」或「进入／不进入」阅读。':'这是源码中的位置，不是实测运行。'
+        nodeDetail(n,explanation)
+        const target=s.target?localTarget(file,s.target,current):null
+        if(target){
+          $('traceJump').insertAdjacentHTML('afterend',control('openControlFunction','查看候选函数的分支图','查看 '+esc(target.model.name)+'() 的分支'))
+          $('openControlFunction').onclick=()=>{drill=target;paint(3)}
+        }
+      }
+      return node(s.lane*248,s.level*105,isDecision?223:213,isDecision?70:52,s.title,isDecision?'':loc,
+        colors[s.kind]||'other',isDecision?'decision':s.kind==='origin'||s.kind==='end'?'origin':'branchNode',
+        open,{file:file.path,line:s.line,hint:(code||s.title)+' · '+loc,staticType:s.kind})
+    })
+    for(const [i,e] of graph.edges.entries()){
+      const a=elems[e.from],b=elems[e.to]
+      let path='',x=(a.x+b.x)/2,y=a.y+(b.y-a.y)/2
+      if(e.route){
+        const back=e.route==='back'
+        const vertical=elems.filter(n=>n.y>=Math.min(a.y,b.y)&&n.y<=Math.max(a.y,b.y))
+        const side=(back?Math.min(...vertical.map(n=>n.x-n.w/2))-35:Math.max(...vertical.map(n=>n.x+n.w/2))+35)
+          +(back?-1:1)*(i%3)*19
+        const sign=back?-1:1
+        path='M'+(a.x+sign*a.w/2)+' '+a.y+' H'+side+' V'+b.y+' H'+(b.x+sign*(b.w/2+2))
+        x=side;y+=18
+      }
+      const kind=e.label==='否'||e.label==='不进入'?'other':b.kind
+      link(a,b,{arrow:true,vertical:true,path,kind})
+      if(e.label)labels.push({title:e.label,x,y,kind,w:Math.max(29,e.label.length*15+10),h:21})
+    }
+    renderCanvas()
+    $('trace').innerHTML='<div id="runTip">'+esc(message)+'</div>'
+  }
+  function overview(){
+    const model=entryControl()
+    if(!recording&&model){renderControl(model);return}
+
+    const tip=$('mapStepTip')
+    const message=recording?'这是从 main 到校验和输出的流程。图上同时保留可能的分支。点节点看源码；想看某个用例实际走了哪条路，切到「运行回放」。':'这是源码阅读索引，不是完整的运行图。只显示识别到的入口、可解析的调用和判断位置；不猜测未解析的分支走向。'
+    $('mapInfo').textContent=recording?'分支总览 · 示例逻辑':'源码索引 · 未执行'
+    if(tip)tip.textContent=message
+    if(recording){
+      demoGraph((_,n)=>nodeDetail(n,'点行号可在左侧对照源码。'))
+    }else{
+      const paths=sourceJourney(runStart,files,symbols)
+      const seen=new Set()
+      const points=paths.events.filter(e=>{
+        const k=e.file+':'+e.line+':'+e.title
+        if(seen.has(k))return false
+        seen.add(k);return /^调用 |^判断 ·|^输出结果|^未展开 /.test(e.title)
+      }).slice(0,15)
+      const add=(e,x,y,size=188)=>node(x,y,size,48,e.title,base(e.file)+' · L'+e.line,e.kind,e.style||'branchNode',n=>nodeDetail(n,e.tip),{file:e.file,line:e.line,hint:e.code})
+      const start=add(paths.events[0],0,0,240)
+      const notes=node(0,69,240,46,'可识别的阅读点','虚线是索引，不是执行顺序','other','branchNode',null)
+      link(start,notes,{vertical:true,dash:true})
+      points.forEach((e,i)=>{
+        const b=add(e,(i%3-1)*223,145+Math.floor(i/3)*67)
+        if(i<3)link(notes,b,{vertical:true,dash:true})
+      })
+      renderCanvas()
+    }
+    $('trace').innerHTML='<div id="runTip">'+esc(message)+'</div>'
+  }
+
+
+  function testCase(run,round){
+    const route=[]
+    let last=''
+    const events=run.events.filter(e=>e.round===round&&e.type!=='end').map(e=>{
+      const type=e.type
+      const key=({
+        call:'start',setup:'setup',expect:'setup',route:'choose',config:'choose',
+        lookup:'choose',choices:'choose',request:'request',response:'status',raise:'status',
+        failure:'eligibility',ok:'answer',return:'answer',stop:'stop',caught:'caught',
+        check:'verify',verify:'verify',output:'verify',resume:'verify'
+      })[type]
+      // A successful decision visits both checks before the loop advances.
+      const checks=type==='decision'?(e.branch==='retry'?['candidate','retry']:e.branch==='exhausted'?['candidate']:['eligibility']):[key]
+      for(const step of checks)if(step!==last){route.push(step);last=step}
+      return {...e,tip:type==='resume'?'当前用例结束，回到 main。此回放不继续到其他用例。':e.tip,branchKey:last,path:[...route]}
+    })
+    return {events,caption:'实测回放 · 第 '+round+' 轮'}
+  }
   function seekRun(target,manual=true){
-    const {events,recorded}=journey
+    const {events}=journey
     cursor=Math.min(events.length-1,Math.max(0,target))
     if(manual)selectStepFunction()
-    const e=events[cursor],current=nodes[e.card]
+    const e=events[cursor],current=e.branchKey?nodes.find(n=>n.branchKey===e.branchKey):nodes[e.card]
     setFocus(e.file);follow(e.file,e.line)
     highlight(current,true)
     for(const b of world.querySelectorAll('[data-node]')){
       const i=+b.dataset.node
-      b.classList.toggle('passed',i<e.card)
-      if(i===e.card)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')
+      const visited=e.path?e.path.includes(nodes[i].branchKey):i<=e.card
+      b.classList.toggle('notVisited',!!e.path&&!visited)
+      b.classList.toggle('passed',visited&&i!==current?.id)
+      if(i===current?.id)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')
     }
     for(const edge of world.querySelectorAll('[data-link]')){
-      const end=Number(edge.dataset.link.split('-')[1])
-      edge.classList.toggle('followed',end<=e.card)
-      edge.classList.toggle('mapHot',end===e.card)
+      const [from,end]=edge.dataset.link.split('-').map(Number)
+      const visited=e.path?e.path.some((k,i)=>k===nodes[end].branchKey&&e.path[i-1]===nodes[from].branchKey):end<=e.card
+      edge.classList.toggle('notVisited',!!e.path&&!visited)
+      edge.classList.toggle('followed',visited)
+      edge.classList.toggle('mapHot',visited&&end===current?.id)
     }
     $('traceTitle').textContent=e.title
     $('traceCode').textContent=e.code.trim()
     $('traceJump').textContent=e.file+' · L'+e.line+' ←'
     $('runTip').textContent=e.tip
-    $('runPhase').textContent='阶段 '+String(e.card+1).padStart(2,'0')+' / '+journey.cards.length
     $('runNumber').textContent='步骤 '+(cursor+1)+' / '+events.length
-    $('runRange').setAttribute('aria-valuetext',$('runPhase').textContent+'，'+$('runNumber').textContent)
+    $('runRange').setAttribute('aria-valuetext',$('runNumber').textContent)
     $('runRange').value=cursor
     $('traceBack').disabled=cursor===0
     $('traceNext').disabled=cursor===events.length-1
@@ -421,25 +622,30 @@ function drawGraph(data,projectData){
     const log=$('journeyLog')
     if(log){
       const output=events.slice(0,cursor+1).filter(v=>v.output).map(v=>v.output)
-      log.innerHTML='<b>'+(recorded?'控制台输出 · '+output.length+' / 5':'源码阅读路径')+'</b><pre>'+esc(recorded?(output.join('\n')||'等待第一轮输出…'):events.slice(Math.max(0,cursor-3),cursor+1).map(v=>v.title).join('\n'))+'</pre>'
+      log.innerHTML='<b>控制台输出</b><pre>'+esc(output.join('\n')||'等待第一轮输出…')+'</pre>'
     }
   }
   function wholeRun(){
-    const recorded=recordedJourney(runStart,files,DEMO_RECORDING)
-    journey=recorded||sourceJourney(runStart,files,symbols)
+    const recorded=recording,single=!!recorded&&round>0
+    journey=single?testCase(recorded,round):recorded||sourceJourney(runStart,files,symbols)
     const {events,cards}=journey
     $('mapInfo').textContent=journey.caption
     $('runEntry').title='切换程序入口会从新入口的第一步开始'
     $('mapInfo').title=recorded?'来自与当前四份源文件完全一致的 Kotlin 示例实测。未运行你的项目。':'按保存的源码推测顺序。条件、动态调用和异步行为可能改变路径。'
     const tip=$('mapStepTip')
     if(tip){
-      tip.textContent=recorded?'这是 Kotlin 示例的一次真实运行记录。main 连续调用五次 runCase，每轮打印后都回到 main。':'按入口展开跨文件调用，并沿返回路径回到调用方。静态阅读不执行项目，分支与实际顺序可能不同。'
-      tip.insertAdjacentHTML('afterend','<div id="journeyLog"></div>')
+      tip.textContent=single?'只高亮此用例已经走过的分支。可换用例对照正常返回、切换和停止。':recorded?'这是五轮测试依次运行的记录，不是单次请求的流程图。':'按已保存的源码阅读。没有执行项目，这些步骤不是实际运行记录。'
+      if(recorded)tip.insertAdjacentHTML('afterend','<div id="journeyLog"></div>')
     }
-    const columns=cards.length<=4?1:cards.length<=10?3:4
+    if(single)demoGraph((key,n)=>{
+      const event=events.findIndex(e=>e.branchKey===key)
+      if(event>=0)seekRun(event)
+      else preview(n.file,n.line)
+    })
+    const columns=!cards?0:cards.length<=4?1:cards.length<=10?3:4
     // Consecutive rows alternate direction so no continuation crosses a node.
     let prior=null
-    for(const [i,c] of cards.entries()){
+    for(const [i,c] of (cards||[]).entries()){
       let row=Math.floor(i/columns),slot=i%columns
       const terminal=recorded&&(i===0||i===cards.length-1)
       if(recorded){
@@ -455,7 +661,7 @@ function drawGraph(data,projectData){
       prior=n
     }
     const controls=$('trace')
-    controls.innerHTML='<div class="row runTop"><small id="runPhase"></small><b id="traceTitle"></b><button id="traceJump"></button></div>'+
+    controls.innerHTML='<div class="row runTop"><b id="traceTitle"></b><button id="traceJump"></button></div>'+
       '<div id="runTip"></div><pre id="traceCode"></pre>'+
       '<div class="row runKeys">'+control('runFirst','从头开始','⇤')+control('traceBack','上一步','‹')+
       control('traceNext','下一步','›')+
@@ -466,30 +672,51 @@ function drawGraph(data,projectData){
     $('runFirst').onclick=()=>seekRun(0)
     $('runEnd').onclick=()=>seekRun(events.length-1)
     $('runRange').oninput=e=>seekRun(+e.target.value)
-    renderCanvas()
+    if(!single)renderCanvas()
     seekRun(cursor,false)
   }
 
   function paint(next){
     $('journeyLog')?.remove()
     box.classList.toggle('wholeRun',next===3)
+    const noEntry=next===3&&!runStart
+    $('mapEmpty').hidden=!noEntry
+    $('mapWorld').hidden=noEntry
+    box.querySelector('.mapZoom').hidden=noEntry
     entryMenu.hidden=next!==3||entries.length<2
     $('entryName').hidden=next!==3||entries.length!==1
     $('mapInfo').title=''
     view=next
     nodes=[];links=[];labels=[]
-    box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===(view===3?2:view))))
-    $('flowModes').hidden=view<2
-    box.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.mode===view)))
+    box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===(view===3?2:view===2?1:view))))
+    $('functionDetail').hidden=view!==1&&view!==2
+    $('functionDetail').textContent=view===2?'看调用关系':'看函数内部'
+    $('functionDetail').title=$('functionDetail').textContent
     $('mapName').hidden=view!==0
     $('mapName').innerHTML=mark('root')+'<b>'+esc(projectData.name)+'</b>'
     $('symbolSelect').hidden=view===0||view===3
     $('mapInfo').textContent=!view?projectData.count+' 个文件 · '+symbols.length+' 个函数'+(projectData.limited?' · 已达上限':''):
-      view===1?'谁调用了谁 · 最多 3 层':entries.length?'函数内的判断与返回':'未识别到程序入口'
+      view===1?'谁调用了谁':view===2?'函数内的判断与返回':noEntry?'未识别到程序入口':''
     details.hidden=view!==0
-    $('trace').hidden=view===0
+    $('trace').hidden=view===0||noEntry
+    $('logicBar').hidden=view!==3||noEntry
+    caseMenu.hidden=view!==3||!recording||reading!=='replay'
+    $('backControlEntry').hidden=view!==3||!drill||reading!=='overview'
+    $('branchOverview').textContent=recording||(view===3&&entryControl())?'分支总览':'源码总览'
+    $('branchOverview').setAttribute('aria-label',$('branchOverview').textContent)
+    $('branchOverview').title=$('branchOverview').textContent
+    $('branchOverview').setAttribute('aria-pressed',String(reading==='overview'))
+    $('branchReplay').setAttribute('aria-pressed',String(reading==='replay'))
+    $('branchReplay').textContent=recording?'运行回放':'源码跟读'
+    $('branchReplay').title=$('branchReplay').textContent
+    $('branchReplay').setAttribute('aria-label',$('branchReplay').textContent)
     if(!view)structure()
-    else if(view===3)wholeRun()
+    else if(noEntry){
+      bounds=null
+      $('mapEmpty').innerHTML='<strong>未识别到程序入口</strong><p>这里用来从程序入口读到结束。普通函数不会被当成完整流程的起点。</p>'+(symbols.length?'<button class="line" id="mapOpenCalls">去看函数调用</button>':'')
+      if($('mapOpenCalls'))$('mapOpenCalls').onclick=()=>paint(1)
+    }
+    else if(view===3){if(reading==='replay')wholeRun();else overview()}
     else{
       $('symbolSelect').value=focus.id
       trace=traceSteps({files,symbols},focus)
@@ -502,19 +729,18 @@ function drawGraph(data,projectData){
   }
   // Keep the complete path anchored while inspecting a function in another view.
   function selectStepFunction(){
-    const e=journey.events[cursor]
+    const e=journey?.events[cursor]
+    if(!e)return
     const d=byPath.get(e.file)?.defs.filter(d=>d.start<=e.line&&d.end>=e.line).at(-1)
     if(d)focus=d
   }
-  for(const b of box.querySelectorAll('[data-mode]'))b.onclick=()=>{
-    if(+b.dataset.mode===view)return
-    paint(+b.dataset.mode)
-  }
+  $('functionDetail').onclick=()=>paint(view===2?1:2)
   for(const b of box.querySelectorAll('[data-view]'))b.onclick=()=>{
     const next=+b.dataset.view
-    if(next===(view===3?2:view))return
+    if(view===2&&next===1){paint(1);return}
+    if(view!==2&&next===(view===3?2:view))return
     if(!view&&selected&&byPath.get(selected)?.defs?.length)focus=byPath.get(selected).defs[0]
-    paint(next===2&&entries.length?3:next)
+    paint(next===2?3:next)
   }
   $('symbolSelect').onchange=e=>{focus=symbols[+e.target.value];paint(view||1)}
   $('zoomOut').onclick=()=>zoom(scale/1.22)
@@ -547,7 +773,7 @@ function drawGraph(data,projectData){
     zoom(scale*Math.exp(-e.deltaY*(e.ctrlKey ? .016 : .002)),e.clientX-rect.left,e.clientY-rect.top)
   },{passive:false})
   stage.onkeydown=e=>{
-    if(view===3&&e.target===stage){
+    if(view===3&&reading==='replay'&&journey&&e.target===stage){
       if(e.key==='ArrowRight')seekRun(cursor+1)
       if(e.key==='ArrowLeft')seekRun(cursor-1)
     }
@@ -561,8 +787,8 @@ function drawGraph(data,projectData){
   observer.observe(stage)
   disposeMap=()=>{
     mounted=false;previewMapFile=null;$('desk').classList.remove('readingPair')
-    runBookmark=view===3?{project,signature,key:runStart.key,cursor}:null
+    runBookmark=runStart?{project,signature,key:runStart.key,cursor,round,reading}:null
     $('desk').classList.remove('mapSpace');observer.disconnect();document.removeEventListener('keydown',escape);disposeMap=null}
   paint(entries.length?3:0)
-  if(view===3)selectStepFunction()
+  if(view===3&&reading==='replay')selectStepFunction()
 }

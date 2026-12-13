@@ -17,6 +17,7 @@ import changes
 import coach
 import codex_account
 import local_checks
+from source_flow import python_flow
 
 HOME = Path.home()/'Library'/'Application Support'/'CodeTrail'
 SKIP = {'node_modules','build','target','__pycache__','out','dist','venv','vendor','Pods','DerivedData'}
@@ -263,7 +264,10 @@ def local_sources(root,q):
         amount=len(row['text'].encode())
         if (amount>100000 and name!=focus) or size+amount>2400000 or SENSITIVE.search(row['text']):
             continue
-        files.append(dict(path=name,text=row['text'],sha=row['sha'],kind=project_kind(name,row['text'])))
+        item=dict(path=name,text=row['text'],sha=row['sha'],kind=project_kind(name,row['text']))
+        if name.lower().endswith('.py') and (flow:=python_flow(item['text'])) is not None:
+            item['flow']=flow
+        files.append(item)
         size+=amount
         if len(files)>=240:break
     return dict(files=files,omitted=len(paths)-len(files))

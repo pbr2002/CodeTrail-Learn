@@ -1,5 +1,7 @@
 #graph{display:flex;flex-direction:column;min-height:0;flex:1;background:#fff;container-type:inline-size}
-#mapPair.wideMap{position:fixed;inset:0;z-index:15}
+#mapPair.wideMap{position:fixed;inset:0 var(--codex-width,clamp(285px,26vw,388px)) 0 0;z-index:15}
+#desk.readingPair #mapPair.wideMap{right:0}
+@media(max-width:1080px){#mapPair.wideMap{right:var(--codex-width,265px)}}
 .mapBar,.mapViews,.mapSub,#mapName,.mapZoom,.mapFuncs{display:flex;align-items:center;gap:5px}
 .mapBar{padding:12px 16px 6px}
 .mapViews{background:#f2f3f5;border-radius:9px;padding:3px;gap:2px}
@@ -133,15 +135,11 @@
 #mapGrip{flex:0 0 7px;background:linear-gradient(to right,transparent 3px,#dce0e6 3px 4px,transparent 4px);cursor:col-resize;touch-action:none;display:grid;place-items:center}
 #mapGrip:before{content:'';width:3px;height:36px;border-radius:3px;background:#c1c8d1}
 #mapGrip:hover,#mapGrip:focus-visible{background:#e3ebf7}
-#flowModes{padding:2px 17px 4px;display:flex;gap:17px}
-#flowModes button{font-size:13px;padding:6px 2px;color:#646d7a;border-radius:0;border-bottom:2px solid transparent}
-#flowModes [aria-pressed=true]{font-weight:650;border-color:#28559c;color:#28559c}
 #compareCode[aria-pressed=true]{background:#e5efff;color:#2456a6}
 @container(max-width:560px){
   .mapSub{padding-inline:10px;gap:6px}
   #mapInfo{font-size:10px}
   #runEntry,#symbolSelect{flex:1}
-  #flowModes{padding-inline:11px}
   #mapPanel{margin:0}
   #trace .runKeys button{padding-inline:4px}
 }
@@ -153,24 +151,38 @@
 }
 #desk.readingPair{grid-template-columns:var(--sidebar-width,clamp(190px,19vw,277px)) minmax(0,1fr)}
 #desk.readingPair.mapSpace{grid-template-columns:minmax(0,1fr)}
-#desk.readingPair>#assistant,#mapPair.wideMap #mapChat{display:none}
-#mapChat{font-size:12px;color:#405470}
+#desk.readingPair>#assistant{display:none}
+#mapChat{font-size:12px;color:#405470;white-space:nowrap}
+#functionDetail{font-size:12px;white-space:nowrap;color:#305c99}
+#mapEmpty{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center;gap:9px;padding:18px;cursor:default}
+#mapEmpty p{margin:0;max-width:280px;color:#596371}
 #mapChat[aria-pressed=true]{background:#eff1f5}
 @media(max-height:680px){
   #mapPair .mapBar{padding-block:5px 2px}
-  #mapPair #flowModes button{padding-block:3px}
   #mapPair .mapSub{padding-block:3px 5px}
   #mapPair #trace{padding-block:6px}
 }
 
 #entryName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px var(--mono);color:#414d62;padding-block:5px}
-#runPhase{color:#294f87;background:#edf3fd;border-radius:5px;padding:3px 7px;font:600 12px var(--mono)}
 #mapPair #mapSource:not([hidden])~#graph #traceCode{display:none}
 .wholeRun .runKeys{margin-top:6px}
 #runNumber{color:#455065;white-space:nowrap}
-#flowModes button:disabled{opacity:.48}
 @container(max-width:480px){
   .wholeRun .runTop{flex-wrap:wrap}
   .wholeRun .runTop #traceTitle{max-width:65%}
-  #runPhase,#runNumber{font-size:11px}
+  #runNumber{font-size:11px}
 }
+
+.logicBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 16px 7px}
+.logicBar[hidden]{display:none}
+.logicTabs{display:flex;gap:2px;padding:2px;background:#f3f4f6;border-radius:8px}
+.logicTabs button{padding:4px 7px;font-size:12px;color:#4f5969}
+.logicTabs button[aria-pressed=true]{background:white;color:#162030;box-shadow:0 1px 3px #1112}
+#replayCase{max-width:100%;min-width:0;border:1px solid #e0e4e9;border-radius:6px;background:#fff;color:#404e61;padding:3px;font-size:12px}
+#mapWorld .notVisited{opacity:.32}
+#mapWorld .mapLines .notVisited{opacity:.19}
+#mapWorld .selectedNode.notVisited,#mapWorld button.notVisited:hover{opacity:1}
+@container(max-width:560px){.logicBar{padding-inline:10px}}
+#backControlEntry,#openControlFunction{font-size:12px;color:#315992;background:#f2f5fa;padding:4px 8px;border-radius:6px}
+[data-flow-kind="join"]{border-style:dashed}
+.edgeLabel{white-space:nowrap}

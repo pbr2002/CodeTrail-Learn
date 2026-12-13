@@ -917,7 +917,7 @@ async function showProjectMap(){
     '<div id="mapGrip" role="separator" aria-label="调整源码与导图宽度" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="65" aria-valuenow="38" tabindex="0" hidden></div>'+
     '<section id="graph" aria-label="项目导图"></section></div>'
   intro('读懂项目导图','点节点或行号在左侧对照源码。拖动中间的分隔线调宽度，右上角可展开双栏。',[])
-  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>「实测记录」来自示例的一次运行。「静态推测」只读取已保存的源码。调用图中的虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
+  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>「实测记录」来自示例的一次运行。「静态分支」和「源码跟读」只读取已保存的源码。调用图中的虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
   drawGraph(sources,data)
   $('reloadMap').onclick=()=>navigate(showProjectMap)
 }

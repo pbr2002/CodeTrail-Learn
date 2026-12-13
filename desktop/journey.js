@@ -124,7 +124,7 @@ function recordedJourney(start,files,record){
         title='程序正常结束';tip='五轮都已打印结果。STOP 503 和 STOP 401 是预期输出，程序没有崩溃。';break
       default:throw Error('无法识别记录中的步骤。')
     }
-    events.push({file,line,code:source.get(file).lines[line-1],title,tip,type,output,round,card:cards.length-1})
+    events.push({file,line,code:source.get(file).lines[line-1],title,tip,type,branch:type==='decision'?(value==='true'?'retry':attempt==='B'?'exhausted':'blocked'):null,output,round,card:cards.length-1})
   }
   return {cards,events,recorded:true,caption:'实测记录 · 5 轮 · 4 个文件'}
 }
@@ -201,7 +201,7 @@ function sourceJourney(start,files,symbols){
       }else if(!calls.length&&!condition&&n!==d.start&&/^(?:val |var |let |const |\w+\s*=)/.test(line))
         add(d,n,'准备数据','查看变量赋值及后续用途。','other')
     }
-    if(outer&&!limited)add(d,last,'阅读终点 · '+d.name,'已回到起点函数的末尾。这里只展示可解析的源码路径。','root','origin')
+    if(outer&&!limited)add(d,last,'入口函数结束 · '+d.name,'已回到起点函数的末尾。这里只展示可解析的源码路径。','root','origin')
   }
   visit(start,[])
   if(limited){
