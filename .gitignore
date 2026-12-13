@@ -1,0 +1,6 @@
+*.jar
+.DS_Store
+.idea/
+.env*
+node_modules/
+reading-tour*.json

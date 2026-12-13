@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>CodeTrail Learn · 代码阅读室</title>
+<style>/*css*/</style>
+</head>
+<body>
+<header><div class="wrap row">
+  <div class="brand"><svg viewBox="0 0 40 40" width="35" height="35" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#155e50"/><path d="M12 28V15q0-5 5-5h10M12 25c0-7 16-1 16-10" fill="none" stroke="white" stroke-width="2.6"/><circle cx="27" cy="11" r="4" fill="#dcf397"/><circle cx="12" cy="29" r="3.5" fill="white"/></svg>CodeTrail <span>Learn</span></div>
+  <nav><button id="lesson">示例精读</button><button id="project">项目地图</button></nav>
+  <div class="grow"></div><span class="offline">●　仅在本地处理</span>
+  <button id="open" class="solid">＋ 打开代码</button>
+</div></header>
+<main class="wrap">
+<section id="top"></section>
+<div class="workspace">
+  <aside id="side" class="panel"></aside>
+  <div id="center">
+    <div class="editor">
+      <div id="filebar" class="row"></div>
+      <div id="source" tabindex="0" aria-label="源代码"></div>
+      <div id="status" class="row"></div>
+    </div>
+    <div id="tray" class="panel"></div>
+  </div>
+  <article class="panel" id="coach"></article>
+</div>
+<footer id="bottom" class="row"></footer>
+</main>
+<dialog id="modal"><div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">✕</button></div><div id="content"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>请用启用 JavaScript 的浏览器打开这个离线文件。</noscript>
+<script>/*code*/</script>
+</body>
+</html>
