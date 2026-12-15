@@ -202,3 +202,6 @@
 .mapGenerationOptions label{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600}
 .mapGenerationOptions select{width:100%;min-width:0;padding:7px;border:1px solid var(--rule);border-radius:7px;background:#fff;color:inherit;font:inherit;font-weight:400}
 .mapGenerationOptions small{grid-column:1 / -1;color:#596371}
+
+.mapGenerationProgress{margin-top:16px;flex-wrap:wrap}
+#mapElapsed,#routeCoverage{color:#536275;font-size:12px}

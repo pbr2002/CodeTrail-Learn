@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -116,11 +117,28 @@ def environment():
     return cli,env
 
 
-def invoke(prompt,values,format_spec,model="",effort=""):
+def run_map_command(cmd, *, input=None, timeout, **options):
+    # A distinct group lets cancellation stop Codex and its child processes.
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE if input is not None else None,
+                          start_new_session=True,**options) as proc:
+        try:
+            stdout,stderr=proc.communicate(input,timeout=timeout)
+        except BaseException:
+            try:
+                os.killpg(proc.pid,signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
+        return subprocess.CompletedProcess(cmd,proc.returncode,stdout,stderr)
+
+
+def invoke(prompt,values,format_spec,model="",effort="",*,map_generation=False):
     opts=model_options(model,effort)
     cli,env=environment()
+    run_command=run_map_command if map_generation else subprocess.run
     with tempfile.TemporaryDirectory(prefix='ct-question-') as scratch:
-        status=subprocess.run([cli,'login','status'],cwd=scratch,env=env,capture_output=True,timeout=15)
+        status=run_command([cli,'login','status'],cwd=scratch,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15)
         if status.returncode or b'logged in using chatgpt' not in (status.stdout+status.stderr).lower():
             raise ValueError('没有检测到 ChatGPT 登录。请用 codex login 登录 ChatGPT，本功能不使用 API Key。')
         schema=Path(scratch)/'format.json'
@@ -130,8 +148,8 @@ def invoke(prompt,values,format_spec,model="",effort=""):
              '--skip-git-repo-check','--disable','hooks','--disable','shell_tool',
              '--disable','unified_exec','--disable','apps','-c','web_search="disabled"',
              '--output-schema',str(schema),'--output-last-message',str(result),*opts,'-']
-        run=subprocess.run(cmd,input=(prompt+'\n'+json.dumps(values,ensure_ascii=False)).encode(),
-                           cwd=scratch,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=120)
+        run=run_command(cmd,input=(prompt+'\n'+json.dumps(values,ensure_ascii=False)).encode(),
+                           cwd=scratch,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=300 if map_generation else 120)
         if run.returncode or not result.is_file():
             message=run.stderr.lower()
             if any(word in message for word in [b'usage limit',b'rate limit',b'quota exceeded']):

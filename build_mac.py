@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(dir=dest) as d:
         plistlib.dump(dict(CFBundleIdentifier='io.github.pbr2002.CodeTrail',CFBundleName='Learn Code', CFBundleDisplayName='Learn Code',
             CFBundleExecutable='CodeTrail',CFBundleIconFile='AppIcon',CFBundlePackageType='APPL',
             NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',LSMinimumSystemVersion='13.0',
-            LSMultipleInstancesProhibited=True,CFBundleVersion='66',CFBundleShortVersionString='0.3.15'),out)
+            LSMultipleInstancesProhibited=True,CFBundleVersion='67',CFBundleShortVersionString='0.3.16'),out)
     for f in ['desk.py','atlas.py','source_flow.py','local_checks.py','coach.py','codex_account.py','changes.py','LICENSE']:shutil.copyfile(root/f,resources/f)
     shutil.copyfile(ui/'vendor/Acorn-LICENSE',resources/'Acorn-LICENSE')
     js='\n'.join(read(path) for path in [ui/'vendor/acorn.js',root/'src/diff-core.js',root/'src/analysis.js',ui/'study.js',ui/'journey.js',ui/'controlflow.js',ui/'javascript-flow.js',ui/'branch-links.js',ui/'atlas.js',ui/'route.js',ui/'course.js',ui/'mindmap.js',ui/'workbench.js'])

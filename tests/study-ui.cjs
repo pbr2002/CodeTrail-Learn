@@ -22,12 +22,23 @@ try{
    'desk.codex_account.read_status=lambda:dict(email=None,plan=None,limits={})',
    'def lesson(f,i,line):\n title={("main.py",3):"调用 load()",("main.py",4):"调用 process()"}.get((f["path"],i),"说明第 "+str(i)+" 行")\n return dict(path=f["path"],line=i,anchor=line.strip()[:60],title=title,why="要验证输入",explain="跟踪变量变化",transition="继续看条件",question="空输入会通过条件吗？",answer="不会",distractor="会",hint="看赋值和条件",reason="空输入不满足条件")',
    'def course(v):\n return dict(summary="练习阅读项目",goal="练习预测输入",chapters=[dict(title=f["path"],goal="读入并判断",steps=[lesson(f,i,line) for i,line in enumerate(f["lines"][:5],1) if line.strip()]) for f in v["files"] if any(line.strip() for line in f["lines"][:5])])',
-   'def invoke(p,v,*a):\n return course(v) if "chapters" in a[0].get("properties",{}) else dict(answer="ok",follow_up="如果数量是零，total 会返回什么？",example="6",steps=["算"],check="?",edits=[dict(name=v["files"][0]["name"],revised=v["files"][0]["text"]+"\\n// edited\\n",notes=[])])',
+   'def invoke(p,v,*a,**kwargs):\n return course(v) if "chapters" in a[0].get("properties",{}) else dict(answer="ok",follow_up="如果数量是零，total 会返回什么？",example="6",steps=["算"],check="?",edits=[dict(name=v["files"][0]["name"],revised=v["files"][0]["text"]+"\\n// edited\\n",notes=[])])',
    'desk.coach.invoke=invoke',
    'print(json.dumps({"data":desk.run(json.load(sys.stdin))}))'].join('\n')
+ let mapOutcome='',finishCancelledMap
  await p.exposeFunction('sendMessage',q=>{
    if(q.action==='dirty')return '{}'
    calls.push(q)
+   if(q.action==='cancel_map'){
+     finishCancelledMap(JSON.stringify({data:{cancelled:true}}))
+     return '{}'
+   }
+   if(q.action==='map_enhance'&&mapOutcome){
+     const outcome=mapOutcome
+     mapOutcome=''
+     if(outcome==='wait')return new Promise(resolve=>{finishCancelledMap=resolve})
+     if(outcome==='timeout')return JSON.stringify({error:'等待 Codex 超时，请检查登录和网络后重试。'})
+   }
    if(q.action==='choose')q.action='scan'
    q.root=project
    return cp.execFileSync('/usr/bin/python3',['-E','-s','-B','-c',cmd],{input:JSON.stringify(q),cwd:src}).toString()
@@ -93,11 +104,29 @@ try{
  assert.equal(await p.inputValue('#mapEffortChoice'),'high')
  await p.selectOption('#mapModelChoice','fixture-sol')
  await p.selectOption('#mapEffortChoice','low')
+ const approvedSources=await p.locator('#body details summary').allTextContents()
+ mapOutcome='wait'
+ await p.click('#ok')
+ await p.waitForFunction(()=>document.querySelector('#mapElapsed')?.textContent!=='已等待 0 秒'&&document.querySelector('#cancelMap'))
+ await click('#cancelMap')
+ assert.match(await p.innerText('#main h1'),/已取消生成/)
+ await click('#retryMap')
+ assert.deepEqual(await p.locator('#body details summary').allTextContents(),approvedSources)
+ assert.equal(await p.inputValue('#mapModelChoice'),'fixture-sol')
+ assert.equal(await p.inputValue('#mapEffortChoice'),'low')
+ mapOutcome='timeout'
+ await approveMap()
+ assert.match(await p.innerText('#main'),/等待 Codex 超时/)
+ await click('#retryMap')
+ assert.equal(await p.inputValue('#mapEffortChoice'),'low')
+ await p.selectOption('#mapEffortChoice','medium')
  await approveMap()
  const mapCalls=calls.filter(r=>r.action==='map_enhance')
- assert.equal(mapCalls.length,1)
- assert.equal(mapCalls[0].model,'fixture-sol')
- assert.equal(mapCalls[0].effort,'low')
+ assert.equal(mapCalls.length,3)
+ assert.ok(mapCalls.every(call=>call.model==='fixture-sol'&&call.token===mapCalls[0].token))
+ assert.deepEqual(mapCalls.map(call=>call.effort),['low','low','medium'])
+ assert.match(await p.innerText('#routeCoverage'),/Codex 阅读了 5 份源码片段/)
+ assert.match(await p.innerText('#routeGoal'),/读入并判断/)
  assert.match(await p.innerText('#modelCaption'),/Test Astra · 高/)
  const canvasShot=async name=>{if(process.env.SC_SHOTS)await p.locator('#graph').screenshot({path:path.join(process.env.SC_SHOTS,name+'.png')})}
  const projectSteps=()=>p.locator('.routeStep').evaluateAll(ns=>ns.map(n=>n.dataset.mapFile))

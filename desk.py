@@ -1,5 +1,6 @@
 """Local operations for the CodeTrail Mac workbench. One JSON message per invocation."""
 import difflib
+from functools import partial
 import hashlib
 import json
 import os
@@ -501,7 +502,8 @@ def run(q):
         with atlas.connect(HOME) as cache:
             def collect():return local_sources(root,q,cache)
             if a=='sources':return collect()
-            return atlas.action(cache,project_id(root),q,collect,coach.invoke,BLOCKED_NAME)
+            invoke=partial(coach.invoke,map_generation=True)
+            return atlas.action(cache,project_id(root),q,collect,invoke,BLOCKED_NAME)
     if a=='check_preview':
         checked(root,q)
         return local_checks.run(root,q,read,project_kind,BLOCKED_NAME,SENSITIVE)
@@ -513,15 +515,18 @@ def run(q):
 
 if __name__=='__main__':
     os.umask(0o077)
+    request=None
     try:
         request=json.load(sys.stdin)
-        if isinstance(request,dict) and request.get('action')=='switch_account':
+        if isinstance(request,dict) and request.get('action') in ('switch_account','map_enhance'):
             def on_cancel(signum,frame):
                 raise KeyboardInterrupt()
             signal.signal(signal.SIGTERM,on_cancel)
         result={'data':run(request)}
     except KeyboardInterrupt:
-        result={'data':{'switched':False,'cancelled':True}}
+        result={'data':{'cancelled':True}}
+        if isinstance(request,dict) and request.get('action')=='switch_account':
+            result['data']['switched']=False
     except subprocess.TimeoutExpired:
         result={'error':'等待 Codex 超时，请检查登录和网络后重试。'}
     except UnicodeError:

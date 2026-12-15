@@ -17,7 +17,7 @@ function notice(s){
 }
 let bridge=Promise.resolve()
 function api(action,args={}){
-  if(action==='cancel_login'||action==='dirty')return sendBridge(action,args)
+  if(action==='cancel_login'||action==='cancel_map'||action==='dirty')return sendBridge(action,args)
   const pending=bridge.then(()=>sendBridge(action,args))
   bridge=pending.catch(()=>{})
   return pending
@@ -934,7 +934,41 @@ function projectMapStatus(title,detail){
     '<h1>'+esc(title)+'</h1><p role="status">'+esc(detail)+'</p></div>'
 }
 
-async function prepareProjectMap(opening){
+function mapRetry(opening,selection,title,detail){
+  projectMapStatus(title,detail)
+  $('main').querySelector('.projectMap').insertAdjacentHTML('beforeend',
+    '<button class="primary" id="retryMap">检查范围并重试</button>')
+  $('retryMap').onclick=()=>task(()=>prepareProjectMap(opening,selection))
+}
+
+async function generateProjectMap(proposal,opening,selection){
+  projectMapStatus('Codex 正在生成导图','正在分析 '+proposal.files.length+' 份源码片段。完成后会打开学习路线。')
+  $('main').querySelector('.projectMap').insertAdjacentHTML('beforeend',
+    '<div class="row mapGenerationProgress"><span id="mapElapsed">已等待 0 秒</span><button class="line" id="cancelMap">取消生成</button></div>')
+  const cancel=$('cancelMap'),elapsed=$('mapElapsed'),start=Date.now()
+  const timer=setInterval(()=>{
+    elapsed.textContent='已等待 '+Math.floor((Date.now()-start)/1000)+' 秒'
+  },1000)
+  cancel.onclick=async()=>{
+    cancel.disabled=true
+    cancel.textContent='正在取消…'
+    try{await api('cancel_map')}
+    catch(e){cancel.disabled=false;cancel.textContent='取消生成';notice(e.message||String(e))}
+  }
+  try{
+    const result=await api('map_enhance',{token:proposal.token,approve:true,...selection})
+    if(result?.cancelled){
+      mapRetry(opening,selection,'已取消生成','可以用原来的设置重试，也可以换模型或推理强度。')
+      return
+    }
+    projectMapStatus('正在打开学习路线','正在定位源码并绘制导图。')
+    await showProjectMap(null,null,opening,true)
+  }catch(e){
+    mapRetry(opening,selection,'暂未生成项目导图',e.message||String(e))
+  }finally{clearInterval(timer)}
+}
+
+async function prepareProjectMap(opening,selection={model:$('modelChoice').value,effort:$('effortChoice').value}){
   if(!logged){
     projectMapStatus('先连接 Codex','从右上角连接 Codex 后，继续生成当前项目的导图。')
     return
@@ -953,19 +987,12 @@ async function prepareProjectMap(opening){
       '<label>推理强度<select id="mapEffortChoice"></select></label>'+
       '<small>仅用于本次生成</small></div>'+
       proposal.files.map(f=>'<details><summary>'+esc(f.path)+' · L1–'+f.lines.length+'</summary><pre class="sourcePeek">'+esc(f.lines.join('\n'))+'</pre></details>').join(''),
-      ()=>task(async()=>{
-        const model=$('mapModelChoice').value,effort=$('mapEffortChoice').value
-        projectMapStatus('Codex 正在生成导图','完成后会自动打开学习路线。')
-        try{
-          await api('map_enhance',{token:proposal.token,approve:true,model,effort})
-          await showProjectMap(null,null,opening,true)
-        }catch(e){
-          projectMapStatus('暂未生成项目导图',(e.message||String(e))+' 可以再次点击顶部的「项目导图」。')
-        }
-      },'正在等 Codex…'),'确认并生成')
+      ()=>task(()=>generateProjectMap(proposal,opening,{
+        model:$('mapModelChoice').value,effort:$('mapEffortChoice').value
+      }),'正在等 Codex…'),'确认并生成')
     const modelMenu=$('mapModelChoice'),effortMenu=$('mapEffortChoice')
-    fillModelChoices(modelMenu,$('modelChoice').value)
-    fillEffortChoices(effortMenu,modelMenu.value,$('effortChoice').value)
+    fillModelChoices(modelMenu,selection.model)
+    fillEffortChoices(effortMenu,modelMenu.value,selection.effort)
     modelMenu.onchange=()=>fillEffortChoices(effortMenu,modelMenu.value,effortMenu.value)
   }catch(e){
     projectMapStatus('暂未生成项目导图',e.message||String(e))

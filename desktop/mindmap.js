@@ -689,11 +689,12 @@ function drawGraph(data,projectData,coverageActions){
     const q=step.quiz,id=answerKey(step),answered=answers.get(id)
     const top=routeIndex===0
     const lead=top?course.summary:''
-    const caption=top?'先认识项目':'第 '+(step.chapter+1)+' 章 · '+c.title
+    const caption=top?'从一个任务开始':'第 '+(step.chapter+1)+' 章 · '+c.title
     const extra=top&&course.limited?' 当前仅覆盖已索引的部分。':''
+    const scope=top&&data.atlas.plan?.files?'Codex 阅读了 '+data.atlas.plan.files+' 份源码片段 · 本批索引 '+cover.included+' 份源码':''
     const order=q&&((step.line+step.file.length)%2===0?[q.yes,q.no]:[q.no,q.yes])
     const branches=(step.branch||[]).map(a=>'<button class="branchJump" data-jump="'+a.line+'">'+'查看'+a.label+'分支</button>').join('')
-    coach.innerHTML='<h3>'+esc(caption)+'</h3>'+(lead?'<p>'+esc(lead+extra)+'</p>':'')+
+    coach.innerHTML='<h3>'+esc(caption)+'</h3>'+(lead?'<p>'+esc(lead+extra)+'</p>':'')+(scope?'<small id="routeCoverage">'+esc(scope)+'</small>':'')+
       '<div class="teachNote"><b>为什么读这里</b><p>'+esc(step.why)+'</p>'+branches+'</div>'+
       (q?'<div id="stepQuiz"><b>试一试</b><p>'+esc(q.question)+'</p><div class="quizOptions">'+
         order.map((v,i)=>'<button class="line" data-choice="'+i+'">'+esc(v)+'</button>').join('')+
@@ -752,7 +753,7 @@ function drawGraph(data,projectData,coverageActions){
     const range=step.line+(step.end>step.line?'–'+step.end:'')
     $('routeTitle').textContent=(routeIndex+1)+' / '+count+'　'+step.title+' · '+base(step.file)+' 第 '+range+' 行'
     $('routeHelp').textContent=step.explain||step.help
-    $('routeGoal').textContent=step.chapter===0?course.goal:course.chapters[step.chapter].goal
+    $('routeGoal').textContent=course.chapters[step.chapter].goal
     teach(step)
     const next=routeSteps[routeIndex+1]
     $('routeNext').textContent=next?'下一步 →':'检查理解 →'

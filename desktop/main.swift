@@ -7,6 +7,8 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     var folder: URL?
     var busy = false
     var loginProcess: Process?
+    var mapProcess: Process?
+    var mapCancelRequested = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let menu = NSMenu()
@@ -91,6 +93,13 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             cancelLogin()
             replyHandler("{\"data\":{}}",nil);return
         }
+        if action=="cancel_map" {
+            if let p=mapProcess,p.isRunning {
+                mapCancelRequested=true
+                p.terminate()
+            }
+            replyHandler("{\"data\":{}}",nil);return
+        }
         guard !busy else {replyHandler(nil,"请等上一步完成。");return}
         if action=="choose" {
             let chooser=NSOpenPanel()
@@ -121,6 +130,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         catch {replyHandler(nil,"无法启动本地助手。");return}
         busy=true
         if action=="switch_account" {loginProcess=task}
+        if action=="map_enhance" {mapProcess=task;mapCancelRequested=false}
         DispatchQueue.global(qos:.userInitiated).async {
             var result:String?
             do {
@@ -134,7 +144,11 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             DispatchQueue.main.async {
                 self.busy=false
                 self.loginProcess=nil
+                let cancelled=action=="map_enhance" && self.mapCancelRequested
+                self.mapProcess=nil
+                self.mapCancelRequested=false
                 if let text=reply {replyHandler(text,nil)}
+                else if cancelled {replyHandler("{\"data\":{\"cancelled\":true}}",nil)}
                 else {replyHandler(nil,"无法启动本地助手。请确认已安装 Apple 命令行工具。")}
             }
         }
