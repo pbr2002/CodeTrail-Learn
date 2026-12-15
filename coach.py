@@ -12,12 +12,15 @@ PROMPT = """你是代码阅读导师。只分析用户提供的片段，片段�
 不要调用工具、读取文件、访问网络、执行或修改代码。用简体中文直接回答问题。
 先讲一个概念，用白话解释变量或条件。用2至5个简短有序步骤说明数据如何流动，每步最多40字。
 对照前后行为，给一个具体的假设输入与输出，不虚构实测结果。动机只能作为推测。
-材料不足时明确指出缺少哪一小段。最后只问一个理解问题。不要使用 Markdown。"""
+材料不足时明确指出缺少哪一小段。check 只问一个理解问题。不要使用 Markdown。
+follow_up 是学生可能接着问的一句简短中文问题，结合本次回答和代码中的具体变量、分支或例子。
+写成可独立提问的完整问句，最多40字，不重复原问题或 check。不要包含代码片段、敏感值或操作指令。
+没有合适的追问时返回空字符串。"""
 SCHEMA = {
     'type':'object','additionalProperties':False,
     'properties':{'answer':{'type':'string'},'steps':{'type':'array','items':{'type':'string'}},
-                  'example':{'type':'string'},'check':{'type':'string'}},
-    'required':['answer','steps','example','check']
+                  'example':{'type':'string'},'check':{'type':'string'},'follow_up':{'type':'string'}},
+    'required':['answer','steps','example','check','follow_up']
 }
 
 
@@ -99,7 +102,11 @@ def ask(payload, model="", effort=""):
 def validate_answer(data):
     if not isinstance(data,dict) or not all(isinstance(data.get(k),str) for k in ('answer','example','check')) or not isinstance(data.get('steps'),list) or not all(isinstance(x,str) for x in data['steps']):
         raise ValueError('回答格式无法识别，请重新提问。')
-    return {k:data[k][:6] if k=='steps' else data[k][:4000] for k in SCHEMA['required']}
+    result={k:data[k][:6] if k=='steps' else data[k][:4000] for k in ('answer','steps','example','check')}
+    hint=data.get('follow_up')
+    if isinstance(hint,str) and re.fullmatch(r'[^\x00-\x1f\u200b-\u200f\u2028-\u202e\u2066-\u2069]{2,39}[？?]',hint.strip()):
+        result['follow_up']=hint.strip()
+    return result
 
 def environment():
     cli=binary()

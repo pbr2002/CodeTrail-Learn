@@ -58,6 +58,9 @@ main{flex:1;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:c
 .composer{border:1px solid #d6d6d6;border-radius:14px;padding:12px;background:white;box-shadow:0 4px 15px #30303006}
 .composer:focus-within{border-color:#727272}
 .composer textarea{border:0;resize:none;outline:none;display:block;width:100%;height:91px;margin:7px 0}
+.promptHeader{display:flex;align-items:center;gap:6px;height:21px}
+#takeHint{margin-left:auto;flex:none;color:#606060;font-size:11px;line-height:17px;padding:0 5px;border:1px solid #ddd;border-radius:5px}
+#prompt.hasHint::placeholder{color:#747474;opacity:1}
 #context{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .notice{display:block;text-align:center;margin-top:10px;font-size:11px}
 h1,h2,h3,p{margin:0}
@@ -68,16 +71,6 @@ p{margin:10px 0;color:#575757;line-height:1.75}
 .kicker{font-size:12px;font-weight:600;color:var(--accent);letter-spacing:.4px;margin-bottom:10px}
 .front .row{flex-wrap:wrap;margin:19px 0}
 .front .primary{padding:11px 17px}
-.sample{border-radius:16px;border:1px solid var(--rule);overflow:hidden;background:white;margin:30px 0 18px;box-shadow:0 10px 30px #31313108}
-.sample>.row{margin:0;padding:14px 19px}
-.sample .muted{font-size:12px;color:var(--muted)}
-.sample .dark{background:#171717;padding:22px;color:#eeeeee;font:14px/2 var(--mono);overflow:auto}
-.dark .lav{color:#f5f5f5}.dark .lime{color:#efefef}.dark .num{color:#ababab;margin-right:15px}
-.dark .new{display:block;margin:4px -22px;padding:1px 22px;background:#373737;color:#f5f5f5}
-.flow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:21px 20px;color:var(--muted);font-size:12px}
-.flow div{padding:12px 9px;border:1px solid var(--rule);border-radius:10px;text-align:center;flex:1}
-.flow div:last-child{border-color:#dddddd;background:#f6f6f6}
-.flow b{display:block;color:var(--ink);font:600 16px/1.6 var(--mono)}
 .bar{padding:10px 16px;min-height:52px;gap:6px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
 .bar strong{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .editor{display:flex;flex:1;min-height:0;position:relative}
@@ -113,7 +106,7 @@ dialog::backdrop{background:#28282855}
 dialog textarea{font:13px/1.65 var(--mono);border:1px solid var(--rule);padding:13px;white-space:pre-wrap;width:100%;height:30vh;resize:vertical;border-radius:8px}
 dialog .row:last-child{margin-top:14px;justify-content:flex-end}
 #toast{position:fixed;bottom:32px;left:50%;transform:translateX(-50%);color:white;background:#363636;padding:12px 20px;max-width:640px;border-radius:10px;z-index:8}
-@media(max-width:1080px){#desk{grid-template-columns:var(--sidebar-width,190px) minmax(0,1fr) var(--codex-width,265px)}.page,.lesson{padding:17px}.flow{padding:14px 10px}.flow div{padding:8px 4px}.bar button{font-size:12px;padding:7px}.askArea{padding:10px}.row{gap:6px}}
+@media(max-width:1080px){#desk{grid-template-columns:var(--sidebar-width,190px) minmax(0,1fr) var(--codex-width,265px)}.page,.lesson{padding:17px}.bar button{font-size:12px;padding:7px}.askArea{padding:10px}.row{gap:6px}}
 
 .lesson .codebox .selectedRow{box-shadow:inset 4px 0 #171717;background:#d8d8d8;color:#151515}
 #toast{pointer-events:none}
@@ -270,16 +263,6 @@ header nav button.picked:hover{background:#383838}
 @keyframes locatePane{0%,44%{opacity:1}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.gridTile.locatedPane:not(.dropTarget)::after{animation:none}}
 
-.demoMap{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:7px;margin:16px 0 20px}
-.demoMap button{border:1px solid var(--rule);border-radius:7px;justify-content:flex-start;background:#fafafa;white-space:normal;text-align:left}
-.demoMap button[aria-pressed=true]{background:#222;color:#fff;border-color:#222}
-.demoMap button[aria-pressed=true] small{color:#ccc}
-.demoPanel{border:1px solid var(--rule);border-radius:10px;background:#fff;padding:12px 16px}
-.demoPanel h3{margin:0 0 10px}.demoPanel p{margin:8px 0}
-.sampleSource{overflow:auto;padding:10px;background:#f4f4f4;border-radius:6px;font:12px/1.55 var(--mono)}
-.demoOutputs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
-.demoOutputs span{background:#f4f4f4;border:1px solid var(--rule);padding:8px 10px;border-radius:6px}
-.demoOutputs b{display:block;font-size:19px}
 
 /* Project map and the project-level proposal list share the workbench style. */
 .projectMap h1{overflow-wrap:anywhere}

@@ -27,7 +27,12 @@ with tempfile.TemporaryDirectory() as t:
         fail('project_ask',**args)
         fail('project_propose',**args)
         assert not c.called
-        call('project_ask',**args,**selection)
+        assert 'follow_up' not in call('project_ask',**args,**selection)
+        assert c.call_count==1
+        for hint in ('重复'*25+'？', '隐藏\n操作？', 9, '测试\u202e提示？'):
+            assert 'follow_up' not in desk.coach.validate_answer(dict(c.return_value,follow_up=hint))
+        hint='如果数量是零，total 会返回什么？'
+        assert desk.coach.validate_answer(dict(c.return_value,follow_up=hint))['follow_up']==hint
         sent=c.call_args.args[1]['files']
         assert len(sent)==1 and sent[0]['name']==name and 'LineItem' in sent[0]['text']
         c.reset_mock()

@@ -12,7 +12,6 @@
 .mapSub small{white-space:nowrap}
 #mapName{min-width:0;gap:8px;font:15px var(--mono);color:#212537}
 #mapName b,#mapDetails strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#symbolSelect{min-width:0;max-width:72%;padding:5px;color:#303746;background:#fff;border:1px solid #dfe2e7;border-radius:6px;font:12px var(--mono)}
 #mapStage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;background:radial-gradient(circle,#d7dbe1 0.8px,transparent 1px) center/19px 19px,#fafbfc;border-block:1px solid #e4e6ea;cursor:grab;isolation:isolate;user-select:none;-webkit-user-select:none}
 #mapStage.dragging{cursor:grabbing}
 #mapWorld{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;transform-origin:0 0}
@@ -31,42 +30,30 @@
 .mapNode.topic,.mapNode.more{color:var(--tone);background:#fff;background:color-mix(in srgb,var(--tone) 9%,white);border-color:var(--tone);gap:6px}
 .mapNode.topic i{font-style:normal;font-size:15px}
 .mapNode.leaf{justify-content:flex-start;text-align:left;padding-left:14px}
-.mapNode.leaf b,.mapNode.fn b{font-family:var(--mono);font-size:14px}
+.mapNode.leaf b{font-family:var(--mono);font-size:14px}
 .mapNode.leaf small{font-family:var(--mono)}
 .mapNode:hover,.mapNode.selectedNode{box-shadow:0 0 0 3px #0001,0 4px 10px #13244010;outline:2px solid var(--tone);outline-offset:2px}
-.mapNode.decision{border:0;border-radius:0;background:var(--tone);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);padding-inline:35px;box-shadow:none;font-size:14px}
-.mapNode.decision:before{content:'';position:absolute;inset:2px 5px;background:#fff7e5;clip-path:inherit;z-index:-1}
-.mapNode.decision:hover:before,.mapNode.decision.selectedNode:before{background:#ffdf99;inset:4px 10px}
-.mapNode.decision b{line-height:1.25;white-space:normal;overflow-wrap:anywhere;max-height:36px}
 .edgeLabel{background:#fafbfc;border-radius:12px;font-size:13px;font-weight:650;color:var(--tone);pointer-events:none}
 .mapZoom{position:absolute;right:14px;bottom:13px;gap:0;background:white;border-radius:9px;border:1px solid #dee1e5;box-shadow:0 2px 6px #18203c0b;padding:2px}
 .mapZoom button{padding:4px 7px;min-width:29px;height:27px;font-size:17px}
 #zoomLabel{font:12px var(--mono);min-width:50px}
 #fitMap{border-radius:0 7px 7px 0;border-left:1px solid #e3e4e6;margin-left:3px}
-#mapDetails,#trace{padding:12px 18px;min-height:85px}
+#mapDetails{padding:12px 18px;min-height:85px}
 #mapDetails p{margin:4px 0;color:#555;font-size:13px}
-#mapDetails button,#trace button{font-size:12px;padding:5px 9px}
+#mapDetails button{font-size:12px;padding:5px 9px}
 .mapFuncs{overflow:auto}
-.mapFuncs button,#traceJump{white-space:nowrap;color:#305c99;font:12px var(--mono)}
-#traceTitle,#traceJump{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-#traceCode{margin:5px 0;background:#f7f8fa;border-radius:6px;overflow:auto;padding:7px 9px;font:12px/1.6 var(--mono)}
-#trace #traceJump{padding:2px 0;text-align:left}
-#trace button,#trace small{flex-shrink:0}
-#trace #traceJump{flex-shrink:1}
+.mapFuncs button{white-space:nowrap;color:#305c99;font:12px var(--mono)}
 #mapStepTip{border-top:1px solid var(--rule);padding-top:16px}
 @container(max-width:500px){
   .mapViews button{font-size:12px;padding:5px 8px}
-  .mapBar,.mapSub,#mapDetails,#trace{padding-inline:10px}
-  .mapSub small,#trace small{font-size:11px}
-  #trace .row{gap:5px}
-  #traceTitle{font-size:12px}
+  .mapBar,.mapSub,#mapDetails{padding-inline:10px}
+  .mapSub small{font-size:11px}
   #mapDetails p{font-size:12px}
 }
 @container(max-width:385px){
   .mapViews button{padding:5px 4px}
   .mapBar{gap:2px}
   .mapSub small{display:none}
-  #symbolSelect{max-width:100%}
 }
 #desk.mapSpace{grid-template-columns:minmax(0,1fr) var(--codex-width,clamp(285px,26vw,388px))}
 #desk.mapSpace>aside,#mapPair.wideMap #mapPanel{display:none}
@@ -76,43 +63,14 @@
 .mapNode.leaf b{font-size:15px}
 .mapNode.leaf small{font-size:13px}
 .mapNode.leaf span{width:100%}
-.mapNode.decision{font-size:15px}
 @media(max-width:1080px){#desk.mapSpace{grid-template-columns:minmax(0,1fr) var(--codex-width,265px)}}
 @container(max-width:400px){#mapPanel{margin-right:0}.mapBar>button{padding:4px}}
-#runEntry{font:12px var(--mono);color:#27344a;border:1px solid #d9dfe8;border-radius:7px;padding:5px;background:#fff;min-width:0}
-#runEntry{max-width:67%}
-#graph.wholeRun #mapInfo{color:#3b5876}
-#graph.wholeRun .mapSub{padding-block:5px 9px}
-#graph.wholeRun #mapWorld{counter-reset:waypoint}
-#graph.wholeRun .mapZoom{left:14px;right:auto;bottom:7px}
-.mapNode.runNode{border-radius:11px;border-width:1.7px;gap:8px;justify-content:flex-start;text-align:left;padding:7px 10px}
-.mapNode.runNode:before{counter-increment:waypoint;content:counter(waypoint,decimal-leading-zero);font:600 12px var(--mono);color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,white);min-width:26px;height:26px;display:grid;place-items:center;border-radius:50%}
-.runNode.origin:before{background:#ffffff24;color:#fff}
-.runNode b{font-size:15px}
-.runNode small{font:13px var(--mono);color:#506278}
-.runNode.passed:not(.origin){background:color-mix(in srgb,var(--tone) 6%,white)}
-.runNode.selectedNode{outline:2px solid var(--tone);outline-offset:3px;box-shadow:0 0 0 7px #52637615}
-.wholeRun .mapLines [data-link]{stroke-width:2.4px}
-.wholeRun .mapLines .followed{stroke:#336baf;opacity:1}
-.wholeRun #trace{padding:9px 16px}
-#runTip{font-size:13px;color:#505965;margin-top:3px;white-space:normal;overflow:auto;max-height:42px}
-.runKeys #runRange{min-width:48px;flex:1;accent-color:#255eb5}
-.runKeys #traceNext,.runKeys #traceBack,.runKeys #runFirst,.runKeys #runEnd{font-size:19px;line-height:18px;padding:4px 7px}
-#runNumber{font:12px var(--mono)}
-#journeyLog{margin:12px 0;padding:12px 14px;border-radius:10px;background:#f1f3f6;color:#243248}
-#journeyLog pre{margin:8px 0 0;line-height:1.75;white-space:pre-wrap;font-size:12px;overflow-wrap:anywhere}
-.wholeRun #traceCode{font-size:12px;margin-block:5px;line-height:1.4;padding:5px 9px}
-.wholeRun .runTop #traceTitle{max-width:51%}
 @container(max-width:620px){
  .mapBar{padding-inline:7px;gap:3px}
  .mapBar>button{padding:4px}
  .mapViews{min-width:0;overflow-x:auto}
  .mapViews button{flex:none;padding-inline:7px}
- .runKeys{gap:3px}
- .wholeRun #trace{padding:6px 8px}
- .wholeRun #mapInfo{font-size:10px}
 }
-@container(max-width:420px){.runKeys #runFirst,.runKeys #runEnd{display:none}}
 
 /* The source stays on the left in both embedded and expanded map views. */
 #mapPair{display:flex;flex:1;min-width:0;min-height:0;background:white;overflow:hidden}
@@ -128,6 +86,7 @@
 .sourceRow code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 .sourceRow:before{counter-increment:source;content:attr(data-line);min-width:3ch;padding:0 13px 0 7px;flex:none;text-align:right;font:12px var(--mono);color:#8c96a7;user-select:none;-webkit-user-select:none}
 .sourceRow.currentLine{background:#e5efff;box-shadow:inset 3px 0 #346ec9}
+.sourceRow.currentRange{background:#edf4ff;box-shadow:inset 3px 0 #7a9dcf}
 .currentLine:before{color:#215da9;font-weight:700}
 .sourceRow .kw{color:#8041ac;font-weight:600}
 .sourceRow .numC{color:#b54e19}
@@ -139,50 +98,107 @@
 @container(max-width:560px){
   .mapSub{padding-inline:10px;gap:6px}
   #mapInfo{font-size:10px}
-  #runEntry,#symbolSelect{flex:1}
   #mapPanel{margin:0}
-  #trace .runKeys button{padding-inline:4px}
 }
 @container(max-width:410px){
-  #reloadMap{display:none}
-  .wholeRun .mapSub{flex-wrap:wrap}
-  .wholeRun #mapInfo{display:block}
-  .wholeRun #runEntry{max-width:100%;flex-basis:100%}
+  .mapBar{flex-wrap:wrap}
+  .mapBar>button{padding:3px}
 }
 #desk.readingPair{grid-template-columns:var(--sidebar-width,clamp(190px,19vw,277px)) minmax(0,1fr)}
 #desk.readingPair.mapSpace{grid-template-columns:minmax(0,1fr)}
 #desk.readingPair>#assistant{display:none}
 #mapChat{font-size:12px;color:#405470;white-space:nowrap}
-#functionDetail{font-size:12px;white-space:nowrap;color:#305c99}
 #mapEmpty{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center;gap:9px;padding:18px;cursor:default}
 #mapEmpty p{margin:0;max-width:280px;color:#596371}
 #mapChat[aria-pressed=true]{background:#eff1f5}
 @media(max-height:680px){
   #mapPair .mapBar{padding-block:5px 2px}
   #mapPair .mapSub{padding-block:3px 5px}
-  #mapPair #trace{padding-block:6px}
 }
 
-#entryName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px var(--mono);color:#414d62;padding-block:5px}
-#mapPair #mapSource:not([hidden])~#graph #traceCode{display:none}
-.wholeRun .runKeys{margin-top:6px}
-#runNumber{color:#455065;white-space:nowrap}
+#coverageSource{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mapCoverage{margin-left:auto;background:#f1f4f8;color:#344b66;flex:none;font-size:11px;padding:4px 7px;border-radius:6px}
+#scopePath{width:100%;box-sizing:border-box;margin:6px 0 12px;padding:7px;border:1px solid #d8dde4;border-radius:6px}
+.scopeActions{margin-bottom:10px}
+#atlasQuery{min-width:0;font-size:13px;border:1px solid #dfe2e7;border-radius:7px;padding:6px 10px;background:white;color:#203043}
+#atlasQuery{width:100%}
+#atlasResults{max-height:48vh;overflow:auto;margin:10px 0}
+#atlasResults button{display:block;text-align:left;padding:10px;width:100%;overflow-wrap:anywhere;white-space:normal}
+#atlasResults small{display:block;margin:4px 0;font-size:12px;color:#596773}
+#mapDetails{max-height:153px;overflow:auto;overflow-wrap:anywhere}
+#mapDetails .line{margin:3px 8px 0 0}
+#graph .feature b{font-family:inherit;font-size:15px}
+#graph .feature small{font-size:11px}
+.sourceRow:hover{background:#edf3f9;cursor:pointer}
+.routeControls,.routeControls label{display:flex;align-items:center;gap:9px}
+.routeControls label{flex:none;cursor:pointer;font-size:13px;gap:6px}
+#routeDone{cursor:pointer;accent-color:#15745f;width:16px;height:16px;flex:none;margin:0}
+#graph.readingRoute #mapDetails{padding:12px 17px;max-height:165px;flex:none;border-top:1px solid #e3e7eb}
+.routeLesson b{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:14px}
+.routeLesson small{display:block;font-size:13px;line-height:1.5;color:#455468;margin:4px 0 10px}
+#mapDetails .routeControls button{margin:0;min-height:32px;padding:5px 12px}
+.mapNode.routeStep{text-align:left;justify-content:flex-start;gap:10px;border-color:color-mix(in srgb,var(--tone) 50%,white)}
+.routeStep i{background:color-mix(in srgb,var(--tone) 10%,white);min-width:30px;text-align:center;font:650 15px/30px var(--mono);border-radius:50%;color:var(--tone)}
+.routeStep b{font-size:15px}
+.routeStep.learned small:after{content:'  ✓ 已学';color:#14735b}
+.mapNode.routeStep.selectedNode{border:2px solid var(--tone);background:color-mix(in srgb,var(--tone) 6%,white);box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 14%,transparent)}
+.routeStep.selectedNode i{color:white;background:var(--tone)}
+.routeHub b{font-size:17px}
+.routeHub small{font-size:13px}
+@media(max-height:680px){#graph.readingRoute #mapDetails{padding:6px 10px}.routeLesson small{margin:2px 0 4px;font-size:12px}}
+@container(max-width:509px){
+  .mapNode.routeStep{gap:6px;padding:4px 8px}
+  .routeStep i{font-size:14px;line-height:25px;min-width:25px}
+  .routeHub b{font-size:15px}
+  .mapNode.routeHub small{margin-top:1px}
+}
+
+#atlasSearch{display:inline-flex;align-items:center}
+
+/* Keep the route and its question visible while reading the source. */
+#graph.readingRoute .mapSub{padding-block:6px}
+#graph.readingRoute #mapInfo{display:none}
+#routeGoal{font-size:16px;font-weight:650;line-height:1.45;padding:4px 18px 12px;overflow-wrap:anywhere}
+#routeGoal::before{content:"本次目标";display:inline-block;font-size:11px;vertical-align:2px;color:#116553;background:#edf7f4;border-radius:5px;padding:3px 7px;margin-right:9px}
+#routeReview summary{cursor:pointer;color:#305c99;font-weight:550;font-size:13px}
+#routeReview details{margin-bottom:6px}
+#graph.readingRoute #mapDetails:has(#routeReview){max-height:44%}
+#routeReview b{font-size:14px}
+#mapCoach{overflow-wrap:anywhere}
+@container(max-width:490px){
+  #routeGoal{font-size:14px;padding:4px 10px 8px}
+  #graph.readingRoute .mapSub{gap:2px;flex-wrap:wrap}
+}
+.branchJump:hover{background:#dcefe9}
+#graph.readingRoute .mapSub{gap:9px}
+#graph.readingRoute .routeStep.learned small:after{content:'  ✓ 已读'}
+#graph .chapterNode{background:#fff;border-color:#ccd6d7;font-size:14px}
+#graph .activeChapter{color:#105c4c;background:#edf8f4;border-color:#238269}
+#graph .chapterNode small{font:12px var(--mono)}
+#graph .routeHub b{font-size:16px}
+#openTeacher{display:none}
+#desk.readingPair #openTeacher{display:inline-block;color:#12634e;white-space:nowrap}
+#chat #mapCoach{font-size:14px;line-height:1.55;color:#212936}
+#chat #mapCoach h3{margin:0 0 7px}
+#chat #mapCoach p{font-size:14px;line-height:1.6;margin:5px 0;color:#455364}
+#mapCoach .teachNote,#stepQuiz,#chat #mapStepTip{margin-top:15px;padding-top:13px;border-top:1px solid var(--rule)}
+#mapCoach .branchJump{color:#186a57;font-weight:550;font-size:12px;margin:4px 6px 0 0;padding:4px 8px;background:#edf7f4}
+#chat #mapStepTip{font-size:13px}
+.quizOptions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+#stepQuiz button.line{border:1px solid #dce0e6;background:#fff;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit;line-height:1.45;padding:6px 10px}
+#stepQuiz button.line:hover{background:#f2f5fa}
+#stepQuiz button.correct{background:#edf8f4;border-color:#238269;opacity:1;color:#12634e}
+#stepQuiz button.incorrect{background:#fff5e7;border-color:#cd802b}
+#quizFeedback:not(:empty){font-size:13px;padding:9px 10px;margin-top:8px;border-radius:8px}
+#quizFeedback.pass{background:#edf8f4;color:#125c49}
+#quizFeedback.retry{background:#fff6e8;color:#834704}
 @container(max-width:480px){
-  .wholeRun .runTop{flex-wrap:wrap}
-  .wholeRun .runTop #traceTitle{max-width:65%}
-  #runNumber{font-size:11px}
+  #graph.readingRoute #mapName{display:none}
+  #graph.readingRoute .routeControls{gap:4px}
+  #graph.readingRoute .routeControls button{padding:4px 6px;font-size:12px}
 }
 
-.logicBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 16px 7px}
-.logicBar[hidden]{display:none}
-.logicTabs{display:flex;gap:2px;padding:2px;background:#f3f4f6;border-radius:8px}
-.logicTabs button{padding:4px 7px;font-size:12px;color:#4f5969}
-.logicTabs button[aria-pressed=true]{background:white;color:#162030;box-shadow:0 1px 3px #1112}
-#replayCase{max-width:100%;min-width:0;border:1px solid #e0e4e9;border-radius:6px;background:#fff;color:#404e61;padding:3px;font-size:12px}
-#mapWorld .notVisited{opacity:.32}
-#mapWorld .mapLines .notVisited{opacity:.19}
-#mapWorld .selectedNode.notVisited,#mapWorld button.notVisited:hover{opacity:1}
-@container(max-width:560px){.logicBar{padding-inline:10px}}
-#backControlEntry,#openControlFunction{font-size:12px;color:#315992;background:#f2f5fa;padding:4px 8px;border-radius:6px}
-[data-flow-kind="join"]{border-style:dashed}
-.edgeLabel{white-space:nowrap}
+.mapGenerationOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px 12px;margin:14px 0}
+.mapGenerationOptions label{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600}
+.mapGenerationOptions select{width:100%;min-width:0;padding:7px;border:1px solid var(--rule);border-radius:7px;background:#fff;color:inherit;font:inherit;font-weight:400}
+.mapGenerationOptions small{grid-column:1 / -1;color:#596371}

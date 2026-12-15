@@ -4,7 +4,7 @@ function runEntries(files,symbols){
   const options=[]
   // A function with no known caller is not necessarily a program entry.
   for(const d of symbols){
-    if(d.name==='main')options.push({...d,priority:0,entry:true,key:files[d.f].path+'#'+d.start+'#'+d.name})
+    if(d.name==='main'&&!files[d.f].parseFailed)options.push({...d,priority:0,entry:true,key:files[d.f].path+'#'+d.start+'#'+d.name})
   }
   const defs=new Map()
   for(const d of symbols){
@@ -13,6 +13,7 @@ function runEntries(files,symbols){
   }
   // Top-level script entry points. Never import or evaluate the user's code.
   files.forEach((f,i)=>{
+    if(f.parseFailed)return
     const ext=f.path.split('.').pop().toLowerCase()
     if(!/^(py|js|mjs|cjs|ts|jsx|tsx|kts)$/.test(ext))return
     const main=ext==='py'?f.lines.findIndex(l=>/^if\s+__name__\s*==\s*["']__main__["']/.test(l)):-1
@@ -29,7 +30,7 @@ function runEntries(files,symbols){
       }
     }
     if(start<0)return
-    const entry=main>=0||f.kind==='entry'||files.length===1||/^(main|app|index|server|manage)\./i.test(f.path.split('/').at(-1))
+    const entry=!!f.meta?.script||main>=0||f.kind==='entry'||files.length===1||/^(main|app|index|server|manage)\./i.test(f.path.split('/').at(-1))
     if(!entry)return
     const localMain=options.findIndex(d=>d.f===i&&d.name==='main')
     if(localMain>=0){

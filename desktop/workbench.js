@@ -4,18 +4,25 @@ const base=s=>s.split('/').at(-1)
 const paths={folder:'M3 6h7l2 2h9v12H3z M3 10h18',arrow:'M4 12h16m-6-6 6 6-6 6',refresh:'M20 10a8 8 0 1 0 0 5m0-11v6h-6',star:'M12 3q0 9-9 9 9 0 9 9 0-9 9-9-9 0-9-9 M19 2v5 M16 4.5h6',lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',close:'M6 6l12 12M6 18 18 6',book:'M12 20Q9 17 3 18V5q6-1 9 2 3-3 9-2v13q-6-1-9 2V7'}
 const icon=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon))
+let mapRead=null
 let project,file,lesson,steps=[],step=0,hist=[],mode='ask',page='home',pending,busy=false,dirty=false,timer,logged=false
 const expandedFolders=new Set(),openFiles=new Map(),rightTabs=new Set()
 let nativeDirty=false,rightName=null,contextName=null,gridOpen=false,draggedName=null
-let gridPanes=[], codexPane=null, codexSide='left',demoQty=2
+let gridPanes=[], codexPane=null, codexSide='left'
 const leftCopies=new Set()
 let draggedFrom=null,highlightedPane=null
-const sample='fun total(price: Int, quantity: Int): Int {\n    return price * quantity\n}'
 function notice(s){
   $('toast').textContent=s;$('toast').hidden=false
   clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,5200)
 }
-async function api(action,args={}){
+let bridge=Promise.resolve()
+function api(action,args={}){
+  if(action==='cancel_login'||action==='dirty')return sendBridge(action,args)
+  const pending=bridge.then(()=>sendBridge(action,args))
+  bridge=pending.catch(()=>{})
+  return pending
+}
+async function sendBridge(action,args={}){
   const raw=await window.webkit.messageHandlers.desk.postMessage({...args,action})
   const out=JSON.parse(raw)
   if(out.error)throw Error(out.error)
@@ -469,7 +476,7 @@ function navigate(fn){
   else task(fn)
 }
 function pickNav(active){
-  for(const id of ['home','projectMap','demoQuick','history']){
+  for(const id of ['home','projectMap','history']){
     const button=$(id)
     button.classList.toggle('picked',id===active)
     if(id===active)button.setAttribute('aria-current','page')
@@ -479,7 +486,8 @@ function pickNav(active){
 function show(name){
   if(disposeMap)disposeMap()
   clearTimeout(timer);$('toast').hidden=true
-  mapFocus='';recordFocus='';fromRecord=false
+  mapFocus='';mapHint='';recordFocus=''
+  resetHint()
   page=name;pending=null;lesson=null;codexSide='left';setDirty(false)
   if(gridOpen)toggleGrid(false)
   $('main').scrollTop=0
@@ -489,7 +497,6 @@ function show(name){
   syncCodexButtons()
   setMode('ask');drawTabs();renderSplit()
 }
-function demoActive(){return page==='lesson'&&lesson?.source==='内置示例'}
 function activeCodeEditor(){
   if(page!=='edit')return null
   if(gridOpen){
@@ -507,47 +514,100 @@ function wireCodexEditor(e,side,pane=null){
 }
 function syncCodexButtons(){
   $('modify').disabled=page==='preview'
-  $('send').disabled=(page==='history'&&mode!=='propose')||page==='preview'||(page==='map'&&!project)
-  $('modify').title=page==='preview'?'先处理当前预览':demoActive()&&!fromRecord?'查看预设修改':page==='lesson'?'从原项目的最新版本继续修改':'先选择发送范围，再生成修改预览'
+  $('send').disabled=(page==='history'&&mode!=='propose')||page==='preview'||(['home','map'].includes(page)&&!project)
+  $('modify').title=page==='preview'?'先处理当前预览':page==='lesson'?'从原项目的最新版本继续修改':'先选择发送范围，再生成修改预览'
 }
 function setMode(m){
   mode=m
   syncCodexButtons()
   $('explain').classList.toggle('picked',m==='ask')
   $('modify').classList.toggle('picked',m==='propose')
-  $('prompt').placeholder=m==='ask'?'这段代码做了什么？':'用一句话说你想怎么改…'
-  $('send').innerHTML=m==='propose'&&demoActive()?'试用示例修改':'发送 '+icon('arrow')
+  $('send').innerHTML='发送 '+icon('arrow')
   updateContext()
 }
+// The suggestion is only a placeholder. Never put it in a request until accepted.
+let mapHint='',hintScope='',followUp='',dismissed=false,composing=false
+function resetHint(){
+  hintScope='';followUp='';dismissed=false
+}
+function promptContext(){
+  if(mode!=='ask'||$('send').disabled)return ['','']
+  if(page==='map')return [mapFocus,mapHint]
+  if(page==='edit'){
+    const {e,tab}=activeCodeEditor()||{}
+    if(!e||!tab||e.selectionStart===e.selectionEnd||e.selectionEnd-e.selectionStart>12000)return ['','']
+    const part=e.value.slice(e.selectionStart,e.selectionEnd)
+    if(!part.trim())return ['','']
+    const ask=/\b(if|else|when|switch)\b/.test(part)?'能举两个输入，分别走一遍不同的分支吗？':
+      /\b(for|while)\b/.test(part)?'能逐轮列出循环里变量的值吗？':
+      /\breturn\b/.test(part)?'能举个例子，逐步算出返回值吗？':'能用一个例子讲讲这段代码怎么处理数据吗？'
+    return [[tab.saved.name,e.selectionStart,part],ask]
+  }
+  if(page==='lesson'&&lesson){
+    const row=document.querySelector('.selectedRow')
+    const ask=row?'这一行里的值是怎么算出来的？':'能举个例子，对比修改前后的结果吗？'
+    return [[lesson.id,step,row?.textContent],ask]
+  }
+  if(page==='home'&&project)return [project.name,'这个项目从哪里启动，第一步做了什么？']
+  return ['','']
+}
+function refreshHint(){
+  const [scope,local]=promptContext()
+  const key=JSON.stringify([page,mode,scope,local])
+  if(key!==hintScope){resetHint();hintScope=key}
+  const field=$('prompt'),button=$('takeHint')
+  const hint=dismissed||composing||field.value?'':followUp||local
+  field.placeholder=hint||(mode==='ask'?'输入你的问题…':'用一句话说你想怎么改…')
+  field.classList.toggle('hasHint',!!hint)
+  button.hidden=!hint
+  if(hint)field.setAttribute('aria-describedby','takeHint')
+  else field.removeAttribute('aria-describedby')
+}
+function takeHint(){
+  const field=$('prompt')
+  if(composing||field.value||$('takeHint').hidden)return
+  field.value=field.placeholder
+  field.focus()
+  field.setSelectionRange(field.value.length,field.value.length)
+  field.dispatchEvent(new Event('input',{bubbles:true}))
+}
+function finishQuestion(question,result,scope){
+  const field=$('prompt')
+  if(field.value.trim()===question)field.value=''
+  refreshHint()
+  if(scope===hintScope){
+    const next=result.follow_up
+    followUp=next&&next!==question&&next!==result.check?next:''
+    dismissed=!followUp&&promptContext()[1]===question
+    refreshHint()
+  }
+}
 function updateContext(){
+  refreshHint()
   const active=activeCodeEditor(),e=active?.e,name=active?.tab?.saved.name
   const hint=scopeHint()
   if(hint&&(!e||e.selectionStart===e.selectionEnd)){$('context').textContent=hint;return}
-  if(project&&mode==='propose'&&!demoActive()&&(!e||e.selectionEnd===e.selectionStart)){
+  if(project&&mode==='propose'&&(!e||e.selectionEnd===e.selectionStart)){
     $('context').textContent='项目范围 · 下一步确认文件，先预览再写入';return
   }
   if(e&&name){
     $('context').textContent=e.selectionEnd>e.selectionStart?base(name)+' · 将发送选中的 '+(e.selectionEnd-e.selectionStart)+' 个字符':base(name)+' · 先选中要'+(mode==='propose'?'改的':'问的')+'几行代码'
     return
   }
-  $('context').textContent=demoActive()&&mode==='propose'?'离线演示 · 不会修改项目文件或调用 Codex':page==='home'?'示例 · Order.kt':page==='lesson'?(document.querySelector('.selectedRow')?'只问选中行 · 再点取消':'将发送本步差异 · 点一行可缩小范围'):page==='preview'?'本次建议':'请先打开一份课程'
+  $('context').textContent=page==='home'?(project?'项目范围 · '+project.name+' · 先确认文件':'请先打开项目'):page==='lesson'?(document.querySelector('.selectedRow')?'只问选中行 · 再点取消':'将发送本步差异 · 点一行可缩小范围'):page==='preview'?'本次建议':'请先打开一份课程'
 }
 function intro(title,body,questions){
   $('chat').innerHTML='<h3>'+esc(title)+'</h3><p>'+esc(body)+'</p>'+questions.map(t=>'<button class="suggest">'+esc(t)+'</button>').join('')
-  $('chat').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('prompt').value=b.textContent;$('prompt').focus()})
+  $('chat').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('prompt').value=b.textContent;refreshHint();$('prompt').focus()})
 }
 function home(){
   show('home')
-  $('main').innerHTML='<div class="page front"><div class="kicker">STUDY CODE　/　开始</div><h1>从一处改动开始读</h1><p>打开项目，在右侧直接告诉 Codex 你想改什么；也可以选几行只改这一段。<br>应用修改后，这里会自动生成一份可以回看的讲解。</p>'+
-    '<div class="row"><button id="openHere" class="primary">'+icon('folder')+' 打开项目</button><button class="line" id="demo">'+icon('book')+' 试读示例</button></div>'+
-    '<section class="sample"><div class="row"><b>买两件，为什么只算一件？</b><span class="grow"></span><span class="muted">离线示例 · Kotlin</span></div>'+
-    '<div class="dark"><span class="num">1</span><span class="lav">fun</span> total(price: Int, quantity: Int): Int {<span class="new"><span class="num">2</span>    return price <span class="lime">* quantity</span></span><span class="num">3</span>}</div>'+
-    '<div class="flow"><div>单价<b>3 元</b></div>×<div>数量<b>2 件</b></div>'+icon('arrow')+'<div>总价<b>6 元</b></div></div></section>'+
-    '<small>点「试读示例」看修改前后。示例保存在本机，不消耗 Codex 额度。</small></div>'
+  $('main').innerHTML='<div class="page front"><h1>打开项目，开始读代码</h1>'+
+    '<p>在「功能架构」看项目分工，在「学习路线」按步骤对照源码。</p>'+
+    '<div class="row"><button id="openHere" class="primary">'+icon('folder')+' 打开项目</button></div></div>'
   $('openHere').disabled=document.body.classList.contains('starting')
   $('openHere').onclick=choose
-  $('demo').onclick=openDemo
-  intro('先看一小段','右侧可以问代码，也可以提出修改。先用这道总价题熟悉流程。',['这里的 return 是什么意思？','为什么用乘法？'])
+  intro('用 Codex 读代码','打开项目后，可以提问或预览代码修改。',[])
 }
 function drawTree(){
   $('refresh').hidden=!project
@@ -559,9 +619,6 @@ function drawTree(){
   $('rootName').textContent=project.name
   $('tree').innerHTML='<input id="filter" placeholder="搜索文件或路径"><div id="files"></div>'
   $('filter').oninput=drawFiles;drawFiles()
-}
-function openDemo(){
-  navigate(async()=>{const r=await api('demo');await refresh();await load(r.id)})
 }
 function drawFiles(){
   if(!project)return
@@ -637,14 +694,14 @@ function choose(after,origin){
   const openProject=async()=>{
     const result=await api('choose')
     if(!result)return
-    runForProject=false;project=result;file=null;rightName=null;rightTabs.clear();leftCopies.clear();gridPanes=[];openFiles.clear();expandedFolders.clear();drawTree();home()
+    runForProject=false;mapRead=null;project=result;file=null;rightName=null;rightTabs.clear();leftCopies.clear();gridPanes=[];openFiles.clear();expandedFolders.clear();drawTree();home()
     if(!result.files.length){notice('未找到支持的源码文件。请选一个包含源码的目录。');return}
     if(typeof after==='function'){
-      if(origin)await load(origin.id,true)
+      if(origin)await load(origin.id)
       await after();return
     }
-    const first=result.files.find(x=>/\.(kt|java|py|js|ts|swift|go|rs|cpp|jsx|tsx)$/i.test(x))||result.files[0]
-    await edit(first)
+    const scan=await api('sources',{complete:true})
+    await showProjectMap(null,scan,true)
   }
   if(busy)return
   if(hasDrafts()||pending)modal('切换项目？','<p>打开另一个项目会关闭当前标签并放弃未保存的编辑。如果取消文件夹选择，当前项目不变。</p>',()=>task(openProject),'继续选择项目')
@@ -701,10 +758,10 @@ function editor(text){
 function listRows(items){
   return items.map(h=>'<button class="record" data-id="'+h.id+'">'+icon('book')+'<div><span>'+esc(h.title)+'</span><small>'+esc(h.project)+' · '+new Date(h.created*1000).toLocaleDateString('zh-CN')+' · '+(h.done?'已读':'第 '+(h.step+1)+' 步')+'</small></div></button>').join('')||'<p>开始学习后，课程会保留在这里。</p>'
 }
-function pickHistory(e){const b=e.target.closest('[data-id]');if(b)navigate(()=>load(+b.dataset.id,true))}
+function pickHistory(e){const b=e.target.closest('[data-id]');if(b)navigate(()=>load(+b.dataset.id))}
 async function refresh(){
   hist=await api('history')
-  $('recent').innerHTML=listRows(hist.slice(0,8))
+  $('recent').innerHTML=listRows(hist.filter(record=>record.source!=='内置示例').slice(0,8))
   $('recent').onclick=pickHistory
 }
 async function historyPage(){
@@ -736,48 +793,15 @@ function explanation(s){
     (n?'<p><b>原来　</b>'+esc(n.old)+'</p><p><b>现在　</b>'+esc(n.new)+'</p><p><b>例子　</b>'+esc(n.example)+'</p>':'<p>'+esc(reason)+'</p>')+
     '</div>'
 }
-async function load(id,record=false,reviewStep){
+async function load(id,reviewStep){
   const data=await api('load',{id}),items=sections(data)
   if(Number.isInteger(reviewStep))data.step=reviewStep
-  show('lesson');lesson=data;fromRecord=record;steps=items;step=Math.min(data.step,steps.length-1)
-  if(demoActive()){
-    pickNav(record?'history':'demoQuick');demoQty=2;step=Math.max(0,Math.min(data.step,3))
-    syncCodexButtons();renderDemo()
-    if(record)intro('从记录回看示例','这是离线练习。点「改代码」可切换到真实项目，顶部「试读示例」可重看预设修改。',[])
-    else intro('先看流程，再看哪里改了','四步离线示例：输入、计算、输出、验证。也可以点「改代码」直接看这次的预设修改。',[])
-  }else{
-    syncCodexButtons();renderLesson()
-    intro('问这一处改动',lesson.summary||'每次只读一处。遇到不理解的地方，直接问我。',['再简单一点，用例子讲','为什么要这样改？'])
-  }
+  show('lesson');lesson=data;steps=items;step=Math.max(0,Math.min(data.step,steps.length-1))
+  syncCodexButtons();renderLesson()
+  intro('问这一处改动',lesson.summary||'每次只读一处。遇到不理解的地方，直接问我。',['再简单一点，用例子讲','为什么要这样改？'])
   if(Number.isInteger(reviewStep))document.querySelector('.practice')?.scrollIntoView({block:'center'})
   if(lesson.request)userMsg(lesson.request)
   for(const m of lesson.chat)m.role==='user'?userMsg(m.body):answer(JSON.parse(m.body))
-}
-const demoStages=['输入','计算 · 改动在这','输出','验证']
-function renderDemo(){
-  const lessonStep=steps[0]
-  const code=s=>'<pre class="sampleSource">'+esc(s)+'</pre>'
-  const panels=[
-    '<h3>入口把什么交给计算函数？</h3>'+code('fun main() {\n    println(total(3, 2))\n}')+'<p><code>3</code> 传给 <code>price</code>，<code>2</code> 传给 <code>quantity</code>。这次修改不改调用这一步。</p>',
-    '<h3>这次只改总价计算</h3>'+(lessonStep?compare(lessonStep):'')+'<p>旧版直接交回单价，新版先乘数量。函数名和参数不变。</p>',
-    '<h3>结果交给谁？</h3>'+code('println(total(3, 2))')+'<p><code>println</code> 打印 <code>total</code> 交回的值。它本身没改，但画面上的数字从 <b>3 元</b> 变成 <b>6 元</b>。</p>',
-    '<h3>自己换个数量试一下</h3><div class="row demoQuantity"><b>单价 3 元　数量</b>'+[1,2,3].map(q=>'<button class="line '+(q===demoQty?'picked':'')+'" data-qty="'+q+'" aria-pressed="'+(q===demoQty)+'">'+q+' 件</button>').join('')+'</div><div class="demoOutputs" aria-live="polite"><span>修改前 <b>3 元</b></span><span>修改后 <b>'+3*demoQty+' 元</b></span></div><p>'+(demoQty===1?'只买一件时两版输出相同，所以这个用例发现不了问题。':'只要多买一件，旧代码还是给 3 元；新代码会按件数算。')+'</p><small>这里是本地试算，不会运行或修改你的项目。</small>'
-  ]
-  $('main').innerHTML='<div class="lesson demoLesson"><div class="kicker">离线示例 · Order.kt</div><h2>'+esc(lesson.title)+'</h2><p>先看整体流程，再点任一步看代码。带「改动在这」的是本次真正修改的位置。</p><div class="demoMap" aria-label="订单总价流程">'+demoStages.map((label,i)=>'<button type="button" data-demo-stage="'+i+'" aria-pressed="'+(i===step)+'"><small>0'+(i+1)+'</small> '+label+'</button>').join('')+'</div><div class="demoPanel">'+panels[step]+'</div></div><div class="row bottom"><span class="grow"></span><small>'+(step+1)+' / 4</small><button id="prev" '+(!step?'disabled':'')+'>上一步</button><button class="primary" id="next">'+(step<3?'下一步 →':lesson.done?'重新学习':'我看懂了')+'</button></div>'
-  if(step===3)addPractice(lessonStep,true)
-  for(const b of $('main').querySelectorAll('[data-demo-stage]'))b.onclick=()=>moveDemo(+b.dataset.demoStage)
-  for(const b of $('main').querySelectorAll('[data-qty]'))b.onclick=()=>{demoQty=+b.dataset.qty;renderDemo();$('main').querySelector('[data-qty="'+demoQty+'"]')?.focus()}
-  $('prev').onclick=()=>moveDemo(step-1)
-  $('next').onclick=()=>step<3?moveDemo(step+1):lesson.done?moveDemo(0):moveDemo(3,true)
-  $('main').scrollTop=0;updateContext()
-}
-function moveDemo(i,done=false){
-  if(i<0||i>3)return
-  task(async()=>{
-    await api('progress',{id:lesson.id,step:i,done})
-    step=i;lesson.done=done;renderDemo();await refresh()
-    if(done)notice('已保存示例学习进度。')
-  })
 }
 function renderLesson(){
   const s=steps[step]
@@ -844,15 +868,20 @@ const effortNames={minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'超
 function option(element,value,label){
   const o=document.createElement('option');o.value=value;o.textContent=label;element.append(o)
 }
-function efforts(previous=$('effortChoice').value){
-  const menu=$('effortChoice')
+function fillModelChoices(menu,selected=''){
+  menu.replaceChildren();option(menu,'','Codex 自动')
+  for(const model of catalog)option(menu,model.id,model.name)
+  if(catalog.some(model=>model.id===selected))menu.value=selected
+}
+function fillEffortChoices(menu,modelId,previous){
   menu.replaceChildren();option(menu,'','默认')
-  const model=catalog.find(m=>m.id===$('modelChoice').value)
-  const available=model?model.efforts:autoEfforts
-  for(const e of available)option(menu,e,effortNames[e])
-  if([...menu.options].some(o=>o.value===previous))menu.value=previous
-  menu.disabled=false
+  const available=catalog.find(model=>model.id===modelId)?.efforts||autoEfforts
+  for(const effort of available)option(menu,effort,effortNames[effort])
+  if(available.includes(previous))menu.value=previous
   menu.title=available.length?'选择推理强度':'本机暂未提供可选强度，将使用 Codex 默认'
+}
+function efforts(previous=$('effortChoice').value){
+  fillEffortChoices($('effortChoice'),$('modelChoice').value,previous)
 }
 function renderMenuRows(){
   for(const [select,root] of [[$('modelChoice'),$('modelRows')],[$('effortChoice'),$('effortRows')]]){
@@ -894,37 +923,114 @@ function rememberModels(){
 async function configureModels(){
   const result=await api('models')
   catalog=result?.models||[];autoEfforts=result?.auto_efforts||[]
-  $('modelChoice').replaceChildren();option($('modelChoice'),'','Codex 自动')
-  for(const m of catalog)option($('modelChoice'),m.id,m.name)
-  if(catalog.some(m=>m.id===result?.saved?.model))$('modelChoice').value=result.saved.model
+  fillModelChoices($('modelChoice'),result?.saved?.model)
   efforts(result?.saved?.effort||'');refreshModelCaption()
   $('modelChoice').onchange=()=>{efforts();rememberModels()}
   $('effortChoice').onchange=rememberModels
 }
-async function showProjectMap(){
-  if(!project){
-    show('map')
-    $('main').innerHTML='<div class="page projectMap"><div class="kicker">STUDY CODE / 项目导图</div><h1>先打开一个项目</h1><p>导图会在本机识别入口、功能模块、测试、配置和文档。</p><button id="mapOpen" class="primary">打开项目</button></div>'
-    $('mapOpen').onclick=()=>choose(showProjectMap)
+function projectMapStatus(title,detail){
+  show('map')
+  $('main').innerHTML='<div class="page projectMap"><div class="kicker">LEARN CODE / 项目导图</div>'+
+    '<h1>'+esc(title)+'</h1><p role="status">'+esc(detail)+'</p></div>'
+}
+
+async function prepareProjectMap(opening){
+  if(!logged){
+    projectMapStatus('先连接 Codex','从右上角连接 Codex 后，继续生成当前项目的导图。')
     return
   }
-  const data=await api('project_map')
-  const sources=await api('sources',{focus:file?.name||''})
+  projectMapStatus('准备生成项目导图','正在检查可预览的源码片段。')
+  try{
+    const proposal=await api('map_preview')
+    if(!proposal.files.length){
+      projectMapStatus('没有可发送的源码片段','请检查项目是否包含支持的源码。疑似敏感文件和部分配置会自动跳过。')
+      return
+    }
+    projectMapStatus('等待确认源码范围','如已取消，可再次点击顶部的「项目导图」。')
+    modal('确认发送给 Codex','<p>Codex 将读取以下 '+proposal.files.length+' 份文件的相对路径和开头片段，生成学习路线及关键模块说明。请核对内容。使用当前账号额度。</p>'+
+      '<div class="mapGenerationOptions" role="group" aria-label="本次生成设置">'+
+      '<label>模型<select id="mapModelChoice"></select></label>'+
+      '<label>推理强度<select id="mapEffortChoice"></select></label>'+
+      '<small>仅用于本次生成</small></div>'+
+      proposal.files.map(f=>'<details><summary>'+esc(f.path)+' · L1–'+f.lines.length+'</summary><pre class="sourcePeek">'+esc(f.lines.join('\n'))+'</pre></details>').join(''),
+      ()=>task(async()=>{
+        const model=$('mapModelChoice').value,effort=$('mapEffortChoice').value
+        projectMapStatus('Codex 正在生成导图','完成后会自动打开学习路线。')
+        try{
+          await api('map_enhance',{token:proposal.token,approve:true,model,effort})
+          await showProjectMap(null,null,opening,true)
+        }catch(e){
+          projectMapStatus('暂未生成项目导图',(e.message||String(e))+' 可以再次点击顶部的「项目导图」。')
+        }
+      },'正在等 Codex…'),'确认并生成')
+    const modelMenu=$('mapModelChoice'),effortMenu=$('mapEffortChoice')
+    fillModelChoices(modelMenu,$('modelChoice').value)
+    fillEffortChoices(effortMenu,modelMenu.value,$('effortChoice').value)
+    modelMenu.onchange=()=>fillEffortChoices(effortMenu,modelMenu.value,effortMenu.value)
+  }catch(e){
+    projectMapStatus('暂未生成项目导图',e.message||String(e))
+  }
+}
+
+async function showProjectMap(settings=null,scanned=null,opening=false,forceRoute=false){
+  if(!project){
+    show('map')
+    $('main').innerHTML='<div class="page projectMap"><div class="kicker">LEARN CODE / 项目导图</div><h1>先打开一个项目</h1><p>打开项目后，Codex 会从你确认的源码片段生成学习路线和关键模块说明。</p><button id="mapOpen" class="primary">打开项目</button></div>'
+    $('mapOpen').onclick=()=>choose()
+    return
+  }
+  const config=settings||((mapRead?.project===project)?mapRead.config:null)||{scope:'',only:'',offset:0,previous:[]}
+  const sources=scanned||await api('sources',{complete:true,scope:config.scope,only:config.only,offset:config.offset,focus:config.focus??file?.name??''})
+  const wholeProject=!config.scope&&!config.only&&!config.offset
+  if(wholeProject&&!sources.atlas.plan){
+    await prepareProjectMap(opening)
+    return
+  }
+  const data=await api('project_map',{scope:config.scope})
+  mapRead={project,config:{...config,focus:config.focus??file?.name??''}}
+  const selectScope=next=>navigate(()=>showProjectMap(next))
+  const coverageDialog=()=>{
+    const c=sources.coverage, at=mapRead.config
+    const details=[
+      ...sources.report,
+      '项目结构会列出当前目录中可读取的文件；代码导图只解析支持的源码，不运行项目。',
+      c.only?'单文件分析：'+c.only:c.scope?'当前目录：'+c.scope:'当前范围：整个项目',
+      ...sources.files.filter(f=>f.parseFailed).map(f=>f.path+' 无法解析，请检查语法或 Python 版本。已跳过该文件的入口。'),
+      '本批纳入 '+c.included+' 份源码。当前范围共有 '+c.candidateCount+' 份候选；'+(c.end?'本批检查第 '+(c.offset+1)+'–'+c.end+' 份。':'该范围没有可纳入的候选。'),
+      c.oversize?'另有 '+c.oversize+' 份源码超过单文件 300 KB 限制，未计入候选。':'',
+      c.excluded?'已避开 '+c.excluded+' 份凭据命名、压缩脚本或声明文件。':'',
+      c.protected||c.unreadable?'本批另外跳过 '+c.protected+' 份疑含敏感信息的文件及 '+c.unreadable+' 份不可读文件。':'',
+      c.more?'当前批次容量已到。可继续下一批，或缩小到相关子目录。分属不同批次的函数不会自动连线。':'',
+      c.scanLimited?'这里列出了前 2500 个文件。可直接输入更深的子目录，继续分析。':'',
+      '能读到文件，不等于能还原所有分支。解析不了的语法、动态调用和未展开路径会留出提示。'
+    ].filter(Boolean)
+    const choices=c.folders.map(n=>'<option value="'+esc(n)+'"></option>').join('')
+    modal('导图分析范围',details.map(t=>'<p>'+esc(t)+'</p>').join('')+
+      '<label for="scopePath">子目录（留空回到整个项目）</label><input id="scopePath" type="text" list="scopeOptions" value="'+esc(c.scope)+'" placeholder="例如 src/components" spellcheck="false"><datalist id="scopeOptions">'+choices+'</datalist>'+
+      '<div class="row scopeActions">'+(c.offset?'<button id="scopePrev">上一批</button>':'')+(c.more?'<button id="scopeNext">下一批</button>':'')+(c.only?'<button id="scopeClear">回到目录分析</button>':'')+'</div>',
+      ()=>selectScope({scope:$('scopePath').value.trim(),only:'',offset:0,previous:[]}), '分析此目录')
+    const step=next=>{$('modal').close();selectScope(next)}
+    if($('scopePrev'))$('scopePrev').onclick=()=>step({...at,offset:at.previous.at(-1)||0,previous:at.previous.slice(0,-1)})
+    if($('scopeNext'))$('scopeNext').onclick=()=>step({...at,offset:c.end,previous:at.previous.concat(c.offset)})
+    if($('scopeClear'))$('scopeClear').onclick=()=>step({...at,only:'',offset:0,previous:[]})
+  }
   show('map')
   $('main').innerHTML='<div id="mapPair"><section id="mapSource" aria-label="对照源码" hidden>'+
-    '<div class="row sourceHead"><b id="sourceName"></b><span class="grow"></span><button id="sourceEdit" title="在工作台编辑">去编辑 ↗</button><button id="sourceClose" aria-label="关闭对照源码">×</button></div>'+
+    '<div class="row sourceHead"><b id="sourceName"></b><span class="grow"></span><button id="sourceAnalyse" title="只分析这一份源码" hidden>分析此文件</button><button id="sourceEdit" title="在工作台编辑">去编辑 ↗</button><button id="sourceClose" aria-label="关闭对照源码">×</button></div>'+
     '<div id="mapLines" tabindex="0"></div><div class="sourceFoot"><span id="sourcePos"></span><span>只读</span></div></section>'+
     '<div id="mapGrip" role="separator" aria-label="调整源码与导图宽度" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="65" aria-valuenow="38" tabindex="0" hidden></div>'+
     '<section id="graph" aria-label="项目导图"></section></div>'
-  intro('读懂项目导图','点节点或行号在左侧对照源码。拖动中间的分隔线调宽度，右上角可展开双栏。',[])
-  $('chat').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p><small>「实测记录」来自示例的一次运行。「静态分支」和「源码跟读」只读取已保存的源码。调用图中的虚线表示同名候选。'+(sources.omitted?sources.omitted+' 个文件未纳入函数分析。':'')+'</small>')
-  drawGraph(sources,data)
-  $('reloadMap').onclick=()=>navigate(showProjectMap)
+  $('chat').innerHTML='<section id="mapCoach"><h3></h3><p></p></section>'
+  $('mapCoach').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p>')
+  drawGraph(sources,data,{opening,forceRoute,openCoverage:coverageDialog,
+    whole:()=>navigate(()=>showProjectMap({scope:'',only:'',offset:0,previous:[],focus:''},null,false,true)),
+    only:name=>selectScope({...mapRead.config,only:name,offset:0,previous:[]})})
+  $('reloadMap').onclick=()=>navigate(()=>showProjectMap())
 }
 function projectReview(result,question){
   show('projectReview')
   const editRows=result.edits.map((v,i)=>'<button class="record" data-project-edit="'+i+'" '+(v.applied?'disabled':'')+'>'+icon('book')+'<div><span>'+esc(v.source.name)+'</span><small>'+(v.applied?'已应用 · 可在学习记录查看':'查看改动并决定是否应用')+'</small></div></button>').join('')
-  $('main').innerHTML='<div class="page projectMap"><div class="kicker">STUDY CODE / 项目级修改建议</div><h1>检查本次建议</h1><p>'+esc(result.answer)+'</p><p class="muted">'+(editRows?'每份文件单独确认，未确认的文件不会改变。':'没有返回需要应用的文件。')+'</p><div>'+editRows+'</div><details class="mapGroup"><summary>本次提交给 Codex 的文件 · '+result.files.length+'</summary><ul>'+result.files.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details></div>'
+  $('main').innerHTML='<div class="page projectMap"><div class="kicker">LEARN CODE / 项目级修改建议</div><h1>检查本次建议</h1><p>'+esc(result.answer)+'</p><p class="muted">'+(editRows?'每份文件单独确认，未确认的文件不会改变。':'没有返回需要应用的文件。')+'</p><div>'+editRows+'</div><details class="mapGroup"><summary>本次提交给 Codex 的文件 · '+result.files.length+'</summary><ul>'+result.files.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details></div>'
   $('main').querySelectorAll('[data-project-edit]').forEach(b=>b.onclick=()=>task(async()=>{
     const v=result.edits[+b.dataset.projectEdit]
     const tab=openFiles.get(v.source.name)
@@ -937,7 +1043,6 @@ function projectReview(result,question){
 
 function send(){
   if(busy||(page==='history'&&mode!=='propose')||page==='preview')return
-  if(demoActive()&&mode==='propose'){moveDemo(1);return}
   const question=$('prompt').value.trim()
   if(!question){$('prompt').focus();notice('先输入一句问题或修改需求。');return}
   if(!logged){notice('请先从右上角连接 Codex。');return}
@@ -950,8 +1055,8 @@ function send(){
     const focus=recordFocus||mapFocus||tab?.saved?.name||''
     return task(()=>confirmFiles(question,selection,mode==='propose',focus),'正在本地筛选源码…')
   }
-  if(page==='map'||page==='projectReview'||page==='history'){notice('请先打开项目。');return}
-  let lo=0,hi=0,snippet=page==='home'?sample:''
+  if(scope){notice('请先打开项目。');return}
+  let lo=0,hi=0,snippet=''
   if(page==='edit'){
     if(!e||!tab){notice('请先点进要处理的文件。');return}
     lo=e.selectionStart;hi=e.selectionEnd
@@ -960,15 +1065,16 @@ function send(){
     if(mode==='propose'&&tab.draft!==tab.saved.text){notice('请先预览并保存这份文件的手动修改，再让 Codex 改代码。');return}
   }
   if(page==='lesson'){
-    const b=(demoActive()?steps[0]:steps[step])?.block
+    const b=steps[step]?.block
     if(b)snippet=document.querySelector('.selectedRow span')?.textContent||[...b.before.map(r=>'- '+r.text),...b.after.map(r=>'+ '+r.text)].join('\n')
   }
   if(!snippet.trim()||snippet.length>12000){notice('请选一段 1 至 12000 字符的代码。');return}
   $('modelMenu').open=false
+  const scopeAtSend=hintScope
   const writing=page==='edit'&&mode==='propose',wasGrid=gridOpen,wasSide=codexSide
   task(async()=>{
     const reply=await api(writing?'propose':'ask',{snippet,question,id:lesson?.id||0,...selection})
-    $('prompt').value=''
+    finishQuestion(question,reply,scopeAtSend)
     userMsg(question)
     if(!writing){answer(reply);return}
     const revised=reply.revised.replaceAll('\r\n','\n')
@@ -1043,6 +1149,7 @@ function accountMenu(){
     const r=await account('login')
     if(r.ready)await readAccountDetails().catch(()=>{})
     notice(r.ready?'Codex 已连接。':'未完成登录，可以再试。')
+    if(logged&&project&&page==='map'&&!$('graph'))await showProjectMap()
   },'正在连接 Codex…'),'连接 Codex')
 }
 document.addEventListener('click',e=>{const route=e.composedPath();if(!route.includes($('modelMenu')))$('modelMenu').open=false})
@@ -1082,9 +1189,9 @@ $('switchAccount').onclick=()=>{
 }
 $('disconnectAccount').onclick=()=>{
   $('accountSheet').close()
-  modal('退出 Codex 账号？','<p>只断开 Study Code 里的 Codex 账号，不会关闭软件，也不会退出其他应用或删除学习记录。</p>',()=>task(async()=>{
+  modal('退出 Codex 账号？','<p>只断开 Learn Code 里的 Codex 账号，不会关闭软件，也不会退出其他应用或删除学习记录。</p>',()=>task(async()=>{
     await account('disconnect');accountDetails=null;quotaInline(null)
-    notice('已退出 Study Code 的 Codex 连接。')
+    notice('已退出 Learn Code 的 Codex 连接。')
   },'正在退出…'),'退出账号')
 }
 $('openRight').onclick=()=>{const name=contextName;hideTabMenu();if(name)navigate(()=>addPane(name))}
@@ -1097,10 +1204,19 @@ setupPaneDrop()
 $('modify').onclick=beginChange
 $('explain').onclick=()=>setMode('ask')
 $('send').onclick=send
-$('prompt').onkeydown=e=>{if(e.metaKey&&e.key==='Enter')send()}
+$('takeHint').onclick=takeHint
+$('prompt').oninput=refreshHint
+$('prompt').addEventListener('compositionstart',()=>{composing=true;refreshHint()})
+$('prompt').addEventListener('compositionend',()=>{composing=false;refreshHint()})
+$('prompt').onkeydown=e=>{
+  if(e.isComposing||composing||e.keyCode===229)return
+  if(e.metaKey&&e.key==='Enter'){e.preventDefault();send();return}
+  if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||$('takeHint').hidden)return
+  if(e.key==='Tab'){e.preventDefault();takeHint()}
+  if(e.key==='Escape'){e.preventDefault();dismissed=true;refreshHint()}
+}
 $('open').onclick=choose
 $('history').onclick=$('viewAll').onclick=()=>navigate(historyPage)
-$('demoQuick').onclick=openDemo
 $('projectMap').onclick=()=>navigate(showProjectMap)
 $('home').onclick=()=>navigate(()=>file?edit(file.name):home())
 $('refresh').onclick=()=>task(async()=>{project=await api('scan');drawTree()})

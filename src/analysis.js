@@ -13,6 +13,8 @@ function declaration(line, ext) {
   if(ext==='py') m=line.match(/^\s*(?:async\s+)?def\s+(\w+)\s*\(/)
   else if(ext.startsWith('kt')) m=line.match(/^\s*(?:[\w@.]+\s+)*fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?(\w+|`[^`]+`)\s*\(/)
   else if(ext==='swift'||ext==='go') m=line.match(/^\s*(?:\w+\s+)*func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(/)
+  else if(ext==='rs') m=line.match(/\bfn\s+(\w+)\s*(?:<[^>]+>)?\s*\(/)
+  else if(['c','cpp','cc','cxx','cs','h','hpp'].includes(ext)) m=line.match(/^\s*(?!(?:return|throw|new|else|case)\b)(?:[\w.<>:*&]+\s+)+[*&]?(\w+)\s*\(/)
   else if(ext==='java') m=line.match(/^\s*(?!(?:return|throw|new|else|case)\b)(?:[\w.$<>,?[\]]+\s+)+(\w+)\s*\(/)
   else m=line.match(/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*(?:<[^>]*>)?\s*\(/)
     ||line.match(/^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=]+)?=>/)
@@ -30,6 +32,11 @@ function indexProject(files) {
       const name=declaration(line,ext)
       if(name) defs.push({f,name,start:i+1,indent:line.search(/\S/),calls:[],incoming:[]})
     })
+    for(const fn of file.meta?.functions||[]){
+      const name=fn.name.split('.').at(-1)
+      if(!defs.some(d=>d.start===fn.line&&d.name===name))defs.push({f,name,start:fn.line,indent:0,calls:[],incoming:[]})
+    }
+    defs.sort((a,b)=>a.start-b.start)
     const stack=[]
     for(let k=defs.length-1;k>=0;k--){
       const d=defs[k]

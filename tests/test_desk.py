@@ -47,9 +47,8 @@ with tempfile.TemporaryDirectory() as td:
     run('progress',id=key,step=0,done=True)
     assert run('history')[0]['done']==1
     assert 'started' not in run('scan')
-    for removed in ('begin','finish','uncommitted'):
+    for removed in ('begin','finish','uncommitted','demo'):
         denied(removed)
-    assert run('demo')==run('demo')
     with patch.object(desk.coach,'invoke',return_value=dict(answer='ok',steps=['a'],example='b',check='?',revised='foo',notes=[])) as reply:
         denied('ask',question='test',snippet='password = "0123456789"')
         assert not reply.called
@@ -77,5 +76,5 @@ with tempfile.TemporaryDirectory() as td:
         denied('project_propose',**args)
     file.unlink()
     assert 'before' in run('load',id=key)['patch']
-    assert len(run('history'))==2
+    assert [record['id'] for record in run('history')]==[key]
 print('OK: read boundaries, CRLF and permissions, stale write, preview, history, course chat, external actions removed, lessons independent of source.')

@@ -18,7 +18,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 sub.addItem(withTitle:label,action:NSSelectorFromString(selector),keyEquivalent:key)
             }
         }
-        submenu("Study Code",[("退出 Study Code","terminate:","q")])
+        submenu("Learn Code",[("退出 Learn Code","terminate:","q")])
         submenu("编辑",[("撤销","undo:","z"),("重做","redo:","Z"),("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")])
         NSApp.mainMenu=menu
         let config=WKWebViewConfiguration()
@@ -27,7 +27,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         view=WKWebView(frame:.zero,configuration:config)
         view.navigationDelegate=self
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:1280,height:800),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="Study Code"
+        window.title="Learn Code"
         window.contentView=view
         window.delegate=self
         window.isReleasedWhenClosed=false
@@ -43,7 +43,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             view.loadHTMLString(html,baseURL:nil)
         } else {
             let alert=NSAlert()
-            alert.messageText="缺少 Study Code 界面文件。请重新构建应用。"
+            alert.messageText="缺少 Learn Code 界面文件。请重新构建应用。"
             alert.runModal()
             NSApp.terminate(nil)
         }

@@ -12,7 +12,8 @@ with tempfile.TemporaryDirectory() as td:
     desk.HOME = Path(td) / 'data'
     def call(action, **kwargs):
         return desk.run(dict(action=action, **kwargs))
-    key = call('demo')['id']
+    with desk.connect() as db:
+        key = desk.save(db,'project','Return value','手动修改',desk.diff('main.py','return 1\n','return 2\n',[]))
     state = subprocess.CompletedProcess([], 0, b'Logged in using ChatGPT', b'')
     with patch.object(desk.coach, 'environment', return_value=('/fake/codex', {})), \
          patch.object(desk.subprocess, 'run', return_value=state) as cli, \

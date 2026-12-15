@@ -1,6 +1,6 @@
 # CodeTrail Learn 旧版工具
 
-本页保留独立网页阅读器、IDEA 联动和 Git Diff 工具的说明。这些旧版入口与 Study Code macOS 桌面应用分开，不是使用桌面版的必经步骤。新版请看 [Study Code 首页](README.md)。
+本页保留独立网页阅读器、IDEA 联动和 Git Diff 工具的说明。这些旧版入口与 Learn Code macOS 桌面应用分开，不是使用桌面版的必经步骤。新版请看 [Learn Code 首页](README.md)。
 
 ## CodeTrail Learn 网页版
 

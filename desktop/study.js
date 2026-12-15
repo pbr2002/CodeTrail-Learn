@@ -1,11 +1,11 @@
 // History keeps a patch, never a writable copy of a project.
-let mapFocus='', recordFocus='', fromRecord=false, runForProject=false
+let mapFocus='', recordFocus='', runForProject=false
 function beginChange(){
   if(busy||page==='preview')return
-  if(demoActive()&&!fromRecord){setMode('propose');moveDemo(1);return}
   const request=$('prompt').value
-  const historyList=page==='history',exampleRecord=demoActive()&&fromRecord
-  const detail=page==='lesson'&&!demoActive()?lesson:null
+  const exampleRecord=page==='lesson'&&lesson?.source==='内置示例'
+  const historyList=page==='history'||exampleRecord
+  const detail=page==='lesson'&&!exampleRecord?lesson:null
   const name=detail?steps[step]?.path:''
   const ready=async()=>{
     if(detail){
@@ -34,10 +34,6 @@ function beginChange(){
       return
     }
     if(historyList&&page!=='history')await historyPage()
-    if(exampleRecord){
-      await showProjectMap()
-      notice('示例只用于练习。请在当前项目确认要修改的文件。')
-    }
     setMode('propose')
     $('prompt').value=request
     $('prompt').focus()
@@ -64,6 +60,7 @@ function scopeHint(){
   return ''
 }
 async function confirmFiles(question,selection,writing,focus){
+  const scopeAtSend=hintScope
   const exclude=[...openFiles.entries()].filter(([,t])=>t.draft!==t.saved.text).map(([name])=>name)
   const args={question,exclude,focus,...selection}
   const data=await api('candidates',args)
@@ -81,7 +78,7 @@ async function confirmFiles(question,selection,writing,focus){
       task(async()=>{
         const result=await api(writing?'project_propose':'project_ask',{...args,workspace:data.workspace,selected})
         if(writing){projectReview(result,question);return}
-        $('prompt').value=''
+        finishQuestion(question,result,scopeAtSend)
         userMsg(question)
         $('chat').insertAdjacentHTML('beforeend','<small>已参考 '+esc(Object.keys(selected).join('、'))+'</small>')
         answer(result)
@@ -240,7 +237,7 @@ async function renderImpact(q,items){
   if(runForProject)await run()
 }
 
-function addPractice(s,demo=false){
+function addPractice(s){
   const root=document.querySelector('.lesson')
   if(!root||!s)return
   const box=document.createElement('section')
@@ -249,24 +246,23 @@ function addPractice(s,demo=false){
   const old=s.block.before.map(x=>x.text.trim()).filter(Boolean)
   const now=s.block.after.map(x=>x.text.trim()).filter(Boolean)
   const text=now.join(' ')
-  const topic=demo?'边界条件':/\b(require|if|assert|check|throw|raise|guard)\b/.test(text)?'边界条件':
+  const topic=/\b(require|if|assert|check|throw|raise|guard)\b/.test(text)?'边界条件':
     /\breturn\b/.test(text)?'计算与返回值':/\w+\(/.test(text)?'调用关系':'修改影响'
-  const quiz=demo?'只买几件时，旧算法也能算出正确总价？':s.note?.question||describeChange(s.block)[2]
-  const hint=demo?'单价是 3 元。比较 3 和 3 × 数量。':'先找输入和条件，再对照增删行，想一个能让两版结果不同的例子。'
-  const reference=demo?'只买 1 件时，两版都返回 3 元。买 2 件时，新版才会返回 6 元。':
-    s.note?.example||s.note?.new||describeChange(s.block)[1]
+  const quiz=s.note?.question||describeChange(s.block)[2]
+  const hint='先找输入和条件，再对照增删行，想一个能让两版结果不同的例子。'
+  const reference=s.note?.example||s.note?.new||describeChange(s.block)[1]
   const changed=now.find(x=>!old.includes(x)),removed=old.find(x=>!now.includes(x))
   const limit=text.match(/\brequire\(\s*([\w.]+)\s*>=\s*(-?\d+)\s*\)/)
-  const boundary=!demo&&limit&&Number.isSafeInteger(Number(limit[2]))&&Math.abs(Number(limit[2]))<1e12
-  const pick=demo||boundary||changed&&removed
-  const choices=demo?['2 件','1 件','3 件']:[removed,changed]
+  const boundary=limit&&Number.isSafeInteger(Number(limit[2]))&&Math.abs(Number(limit[2]))<1e12
+  const pick=boundary||changed&&removed
+  const choices=[removed,changed]
   if(boundary)choices.splice(0,2,...[-1,0,1].map(i=>String(Number(limit[2])+i)))
-  const correctAnswer=demo?'1 件':boundary?String(Number(limit[2])):changed
-  if(!demo&&pick&&lesson.id%2===0)choices.reverse()
+  const correctAnswer=boundary?String(Number(limit[2])):changed
+  if(pick&&lesson.id%2===0)choices.reverse()
   box.innerHTML='<div class="row"><b>理解自测</b><small>'+topic+'</small></div><p>'+esc(quiz)+'</p>'+
     '<details><summary>给我一个提示</summary><p>'+esc(hint)+'</p></details>'+
-    (demo?'':'<textarea aria-label="我的理解" placeholder="用自己的话说说，改动会怎样影响结果？"></textarea><details><summary>核对思路</summary><p>'+esc(reference)+'</p></details>')+
-    (pick?(demo?'':boundary?'<p>单看这条限制，'+esc(limit[1])+' 最小可以是多少？</p>':'<p>再确认一下，哪一行出现在修改后？</p>')+choices.map((v,i)=>'<button class="line" data-answer="'+i+'">'+esc(v)+'</button>').join(''):
+    '<textarea aria-label="我的理解" placeholder="用自己的话说说，改动会怎样影响结果？"></textarea><details><summary>核对思路</summary><p>'+esc(reference)+'</p></details>'+
+    (pick?(boundary?'<p>单看这条限制，'+esc(limit[1])+' 最小可以是多少？</p>':'<p>再确认一下，哪一行出现在修改后？</p>')+choices.map((v,i)=>'<button class="line" data-answer="'+i+'">'+esc(v)+'</button>').join(''):
     '<p>对照提示后，你能独立解释这次改动吗？</p><button class="line" data-answer="0">还需练习</button><button class="line" data-answer="1">可以解释</button>')+
     '<div role="status" class="feedback"></div>'
   for(const b of box.querySelectorAll('[data-answer]'))b.onclick=()=>task(async()=>{
@@ -287,6 +283,6 @@ async function studyStats(){
     const b=e.target.closest('[data-id]')
     if(!b)return
     const topic=topics.find(t=>t.topic===b.dataset.topic)
-    navigate(()=>load(+b.dataset.id,true,topic?.reviewStep))
+    navigate(()=>load(+b.dataset.id,topic?.reviewStep))
   }
 }
