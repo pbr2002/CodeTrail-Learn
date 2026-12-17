@@ -51,26 +51,44 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
+    // Closing the last window also asks AppKit to terminate. Confirm only once.
+    private var closing = false
     func windowShouldClose(_ sender:NSWindow)->Bool {
-        if busy && loginProcess == nil {NSSound.beep();return false}
-        if window.isDocumentEdited {
-            guard applicationShouldTerminate(NSApp) == .terminateNow else {return false}
-            window.isDocumentEdited=false
-        }
-        cancelLogin()
-        return true
+        return confirmExit()
     }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
-        if busy && loginProcess == nil {return .terminateCancel}
+        return confirmExit() ? .terminateNow : .terminateCancel
+    }
+    private func confirmExit()->Bool {
+        if closing {return true}
+        if busy && loginProcess == nil && mapProcess == nil {
+            NSSound.beep()
+            return false
+        }
+        if mapProcess != nil && !mapCancelRequested {
+            let alert=NSAlert()
+            alert.messageText="正在生成项目导图，要退出吗？"
+            alert.informativeText="退出将停止本次生成。已保存的学习记录会保留。"
+            alert.addButton(withTitle:"继续等待")
+            alert.addButton(withTitle:"取消生成并退出")
+            guard alert.runModal() == .alertSecondButtonReturn else {return false}
+        }
         if window.isDocumentEdited {
             let a=NSAlert()
             a.messageText="放弃尚未保存的编辑？"
             a.addButton(withTitle:"继续编辑")
             a.addButton(withTitle:"放弃并退出")
-            if a.runModal() != .alertSecondButtonReturn {return .terminateCancel}
+            if a.runModal() != .alertSecondButtonReturn {return false}
         }
+        closing=true
+        cancelMap()
         cancelLogin()
-        return .terminateNow
+        return true
+    }
+    private func cancelMap() {
+        guard !mapCancelRequested, let p=mapProcess, p.isRunning else {return}
+        mapCancelRequested=true
+        p.terminate()
     }
     func cancelLogin() {
         if let p=loginProcess,p.isRunning {p.terminate()}
@@ -94,10 +112,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             replyHandler("{\"data\":{}}",nil);return
         }
         if action=="cancel_map" {
-            if let p=mapProcess,p.isRunning {
-                mapCancelRequested=true
-                p.terminate()
-            }
+            cancelMap()
             replyHandler("{\"data\":{}}",nil);return
         }
         guard !busy else {replyHandler(nil,"请等上一步完成。");return}
@@ -136,9 +151,33 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             do {
                 try source.fileHandleForWriting.write(contentsOf:input)
                 try source.fileHandleForWriting.close()
-                let data=output.fileHandleForReading.readDataToEndOfFile()
+                var data=Data()
+                let reader=output.fileHandleForReading
+                if action=="map_enhance" {
+                    // NDJSON frames can span pipe reads. Only pass data to the page.
+                    while true {
+                        let chunk=reader.availableData
+                        if chunk.isEmpty {break}
+                        data.append(chunk)
+                        while let end=data.firstIndex(of:10) {
+                            let line=Data(data[..<end])
+                            data.removeSubrange(...end)
+                            if let frame=try? JSONSerialization.jsonObject(with:line) as? [String:Any],
+                               let progress=frame["progress"] as? [String:Any] {
+                                DispatchQueue.main.async {
+                                    guard self.mapProcess === task, !self.mapCancelRequested else {return}
+                                    self.view.callAsyncJavaScript("window.mapProgress?.(state)",
+                                        arguments:["state":progress],in:nil,in:.page,completionHandler:nil)
+                                }
+                            } else {result=String(data:line,encoding:.utf8)}
+                        }
+                    }
+                } else {
+                    data=reader.readDataToEndOfFile()
+                }
                 task.waitUntilExit()
-                if task.terminationStatus==0 {result=String(data:data,encoding:.utf8)}
+                if task.terminationStatus != 0 {result=nil}
+                else if !data.isEmpty {result=String(data:data,encoding:.utf8)}
             } catch {}
             let reply=result
             DispatchQueue.main.async {

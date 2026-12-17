@@ -928,23 +928,24 @@ async function configureModels(){
   $('modelChoice').onchange=()=>{efforts();rememberModels()}
   $('effortChoice').onchange=rememberModels
 }
-function projectMapStatus(title,detail){
-  show('map')
-  $('main').innerHTML='<div class="page projectMap"><div class="kicker">LEARN CODE / 项目导图</div>'+
-    '<h1>'+esc(title)+'</h1><p role="status">'+esc(detail)+'</p></div>'
+function routeNotice(message,button){
+  const bar=$('mapJob')
+  bar.innerHTML='<span role="status">'+esc(message)+'</span>'+button
+  bar.hidden=false
+  if($('analysisText'))$('analysisText').textContent=message
 }
 
 function mapRetry(opening,selection,title,detail){
-  projectMapStatus(title,detail)
-  $('main').querySelector('.projectMap').insertAdjacentHTML('beforeend',
-    '<button class="primary" id="retryMap">检查范围并重试</button>')
-  $('retryMap').onclick=()=>task(()=>prepareProjectMap(opening,selection))
+  routeNotice(title+'。'+detail,'<button class="line" id="retryMap">检查范围并重试</button>')
+  const retry=()=>task(()=>prepareProjectMap(opening,selection))
+  $('retryMap').onclick=retry
+  $('atlasRoute').onclick=retry
 }
 
 async function generateProjectMap(proposal,opening,selection){
-  projectMapStatus('Codex 正在生成导图','正在分析 '+proposal.files.length+' 份源码片段。完成后会打开学习路线。')
-  $('main').querySelector('.projectMap').insertAdjacentHTML('beforeend',
-    '<div class="row mapGenerationProgress"><span id="mapElapsed">已等待 0 秒</span><button class="line" id="cancelMap">取消生成</button></div>')
+  routeNotice('正在连接 Codex，准备分析项目…',
+    '<span id="mapElapsed">已等待 0 秒</span><button class="line" id="cancelMap">取消生成</button>')
+  $('atlasRoute').onclick=()=>notice('学习路线正在生成，完成后会自动打开。')
   const cancel=$('cancelMap'),elapsed=$('mapElapsed'),start=Date.now()
   const timer=setInterval(()=>{
     elapsed.textContent='已等待 '+Math.floor((Date.now()-start)/1000)+' 秒'
@@ -956,46 +957,49 @@ async function generateProjectMap(proposal,opening,selection){
     catch(e){cancel.disabled=false;cancel.textContent='取消生成';notice(e.message||String(e))}
   }
   try{
-    const result=await api('map_enhance',{token:proposal.token,approve:true,...selection})
+    window.mapProgress=state=>{
+      if(cancel.disabled)return
+      const status=$('mapJob').querySelector('[role=status]')
+      status.textContent=state.stage+' · '+state.done+'/'+state.total+' 批次'+(state.active?' · '+state.active:'')
+      $('graph').updateAnalysis?.(state)
+      if($('analysisText'))$('analysisText').textContent=status.textContent
+    }
+    const result=await api('map_enhance',{token:proposal.token,approve:true,stream:true,...selection})
     if(result?.cancelled){
-      mapRetry(opening,selection,'已取消生成','可以用原来的设置重试，也可以换模型或推理强度。')
+      mapRetry(opening,selection,'已取消生成','已保存完成的任务，可重新确认后继续。')
       return
     }
-    projectMapStatus('正在打开学习路线','正在定位源码并绘制导图。')
-    await showProjectMap(null,null,opening,true)
+    if(!result?.chapters)throw Error('Codex 未返回可用章节。')
   }catch(e){
-    mapRetry(opening,selection,'暂未生成项目导图',e.message||String(e))
-  }finally{clearInterval(timer)}
+    mapRetry(opening,selection,'分析已暂停',e.message||String(e))
+    return
+  }finally{clearInterval(timer);window.mapProgress=null}
+  await showProjectMap(null,null,opening,true)
 }
 
-async function prepareProjectMap(opening,selection={model:$('modelChoice').value,effort:$('effortChoice').value}){
+async function prepareProjectMap(opening,selection={model:'gpt-6-luna',effort:'max'}){
   if(!logged){
-    projectMapStatus('先连接 Codex','从右上角连接 Codex 后，继续生成当前项目的导图。')
+    routeNotice('连接右上角的 Codex 后，点击学习路线继续。','')
     return
   }
-  projectMapStatus('准备生成项目导图','正在检查可预览的源码片段。')
+  $('atlasRoute').onclick=()=>task(()=>prepareProjectMap(opening,selection))
+  routeNotice('正在检查可预览的源码片段。','')
   try{
     const proposal=await api('map_preview')
     if(!proposal.files.length){
-      projectMapStatus('没有可发送的源码片段','请检查项目是否包含支持的源码。疑似敏感文件和部分配置会自动跳过。')
+      routeNotice('没有可发送的源码片段。疑似敏感文件和部分配置会自动跳过。','')
       return
     }
-    projectMapStatus('等待确认源码范围','如已取消，可再次点击顶部的「项目导图」。')
-    modal('确认发送给 Codex','<p>Codex 将读取以下 '+proposal.files.length+' 份文件的相对路径和开头片段，生成学习路线及关键模块说明。请核对内容。使用当前账号额度。</p>'+
-      '<div class="mapGenerationOptions" role="group" aria-label="本次生成设置">'+
-      '<label>模型<select id="mapModelChoice"></select></label>'+
-      '<label>推理强度<select id="mapEffortChoice"></select></label>'+
-      '<small>仅用于本次生成</small></div>'+
-      proposal.files.map(f=>'<details><summary>'+esc(f.path)+' · L1–'+f.lines.length+'</summary><pre class="sourcePeek">'+esc(f.lines.join('\n'))+'</pre></details>').join(''),
-      ()=>task(()=>generateProjectMap(proposal,opening,{
-        model:$('mapModelChoice').value,effort:$('mapEffortChoice').value
-      }),'正在等 Codex…'),'确认并生成')
-    const modelMenu=$('mapModelChoice'),effortMenu=$('mapEffortChoice')
-    fillModelChoices(modelMenu,selection.model)
-    fillEffortChoices(effortMenu,modelMenu.value,selection.effort)
-    modelMenu.onchange=()=>fillEffortChoices(effortMenu,modelMenu.value,effortMenu.value)
+    routeNotice('点击「学习路线」确认源码范围并生成。','')
+    modal(proposal.resume?'继续未完成的分析？':'确认发送给 Codex',
+      '<p>GPT-6-Luna · Max　共 '+proposal.files.length+' 份源码片段</p>'+
+      ((proposal.partial||proposal.indexed>proposal.files.length)?'<p>本批索引 '+proposal.indexed+' 份源码，导图仅覆盖以下片段。</p>':'')+
+      (proposal.resume?'<p>将复用已完成的分析，仅继续剩余任务。</p>':'')+
+      '<p>确认后，Codex 将分批分析下列路径和片段，生成功能架构及学习路线。可能多次使用账号额度，失败任务最多重试两轮。范围变化时重新确认。</p>'+
+      proposal.files.map(f=>'<details><summary>'+esc(f.path)+' · '+f.lines.length+' 行'+'</summary><pre class="sourcePeek">'+esc(f.lines.map((line,i)=>(i&&f.numbers[i]!==f.numbers[i-1]+1?'…\n':'')+f.numbers[i]+'  '+line).join('\n'))+'</pre></details>').join(''),
+      ()=>task(()=>generateProjectMap(proposal,opening,selection),'正在分析项目…'),proposal.resume?'继续生成':'确认并生成')
   }catch(e){
-    projectMapStatus('暂未生成项目导图',e.message||String(e))
+    mapRetry(opening,selection,'预览失败',e.message||String(e))
   }
 }
 
@@ -1009,9 +1013,14 @@ async function showProjectMap(settings=null,scanned=null,opening=false,forceRout
   const config=settings||((mapRead?.project===project)?mapRead.config:null)||{scope:'',only:'',offset:0,previous:[]}
   const sources=scanned||await api('sources',{complete:true,scope:config.scope,only:config.only,offset:config.offset,focus:config.focus??file?.name??''})
   const wholeProject=!config.scope&&!config.only&&!config.offset
-  if(wholeProject&&!sources.atlas.plan){
-    await prepareProjectMap(opening)
-    return
+  const needsPlan=wholeProject&&!sources.atlas.plan
+  if(!wholeProject){
+    const all=await api('sources',{complete:true})
+    const included=new Map(sources.files.map(f=>[f.path,f.sha]))
+    const matching=new Set(all.files.filter(f=>included.get(f.path)===f.sha).map(f=>f.path))
+    sources.atlas.partial=(all.atlas.plan?.architecture||[]).map(m=>({...m,
+      nodes:m.nodes.filter(n=>matching.has(n.path)).map(n=>n.target&&!matching.has(n.target.path)?{...n,target:null}:n)
+    })).filter(m=>m.nodes.length)
   }
   const data=await api('project_map',{scope:config.scope})
   mapRead={project,config:{...config,focus:config.focus??file?.name??''}}
@@ -1049,10 +1058,15 @@ async function showProjectMap(settings=null,scanned=null,opening=false,forceRout
     '<section id="graph" aria-label="项目导图"></section></div>'
   $('chat').innerHTML='<section id="mapCoach"><h3></h3><p></p></section>'
   $('mapCoach').insertAdjacentHTML('beforeend','<p id="mapStepTip"></p>')
-  drawGraph(sources,data,{opening,forceRoute,openCoverage:coverageDialog,
+  drawGraph(sources,data,{opening,forceRoute,needsPlan,openCoverage:coverageDialog,
     whole:()=>navigate(()=>showProjectMap({scope:'',only:'',offset:0,previous:[],focus:''},null,false,true)),
     only:name=>selectScope({...mapRead.config,only:name,offset:0,previous:[]})})
   $('reloadMap').onclick=()=>navigate(()=>showProjectMap())
+  if(needsPlan){
+    $('atlasRoute').onclick=()=>task(()=>prepareProjectMap(opening))
+    if(forceRoute)mapRetry(opening,undefined,'源码已变化','请重新核对发送范围。')
+    else await prepareProjectMap(opening)
+  }
 }
 function projectReview(result,question){
   show('projectReview')
@@ -1176,7 +1190,7 @@ function accountMenu(){
     const r=await account('login')
     if(r.ready)await readAccountDetails().catch(()=>{})
     notice(r.ready?'Codex 已连接。':'未完成登录，可以再试。')
-    if(logged&&project&&page==='map'&&!$('graph'))await showProjectMap()
+    if(logged&&project&&page==='map'&&(!$('graph')||$('mapJob')))await showProjectMap()
   },'正在连接 Codex…'),'连接 Codex')
 }
 document.addEventListener('click',e=>{const route=e.composedPath();if(!route.includes($('modelMenu')))$('modelMenu').open=false})

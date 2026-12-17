@@ -1,4 +1,4 @@
-// Separate source evidence, inferred topics, and optional AI annotations.
+// The local index powers search and coverage. Only verified Codex nodes populate the map.
 function mapKnowledge(data,symbols,entries,indexedJS){
   const files=data.files,atlas=data.atlas
   const groups=new Map(),search=[],streams=[],metrics=new Map(),langs=new Set()
@@ -7,8 +7,6 @@ function mapKnowledge(data,symbols,entries,indexedJS){
   const union=(a,b)=>{if(parents.has(a)&&parents.has(b))parents.set(find(a),find(b))}
   const counts={resolved:0,unknown:0,classes:0,partial:0,failed:files.length-valid.length,opaque:0,missed:0,events:0}
   const point=(f,line,title,type,end)=>({file:f.path,line,title,type,end:end||line})
-  const unique=a=>[...new Set(a)]
-  const items=(f,k)=>unique(f.meta.points.filter(p=>k.includes(p.type)).map(p=>p.title))
   const byName=new Map()
   for(const d of symbols){
     if(!byName.has(d.name))byName.set(d.name,[])
@@ -43,27 +41,7 @@ function mapKnowledge(data,symbols,entries,indexedJS){
       if(candidates.length===1)counts.resolved++
       else counts.unknown++
     }
-    const topic=f.kind==='test'?'测试验证':m.topic
-    if(!groups.has(topic))groups.set(topic,[])
-    const io=m.points.filter(p=>['输入','清洗','处理','输出','存储','模型'].includes(p.type))
-    if(io.length)streams.push({f,io})
-    const describe={
-      '数据读取':items(f,['输入','处理']),'数据清洗':items(f,['清洗','处理']),
-      '程序控制':items(f,['输入','条件','循环','容器']),'数据结构':items(f,['容器','循环']),
-      '界面交互':m.events.map(e=>e.name),'后端接口':items(f,['接口']),
-      '类与对象':m.classes.map(c=>c.name),'模型计算':items(f,['模型'])
-    }[topic]||[]
-    const priority=['条件判断','循环处理','按条件筛选','去重','去除缺失值','读取 Excel','读取 CSV','字典','列表']
-    const rank=t=>topic==='数据结构'&&['字典','列表'].includes(t)?-1:priority.includes(t)?priority.indexOf(t):priority.length
-    const names=describe.length?describe.sort((a,b)=>rank(a)-rank(b)):f.defs.map(d=>d.name+'()')
-    const title=f.ai?'AI · '+f.ai.topic:m.classes.length&&['业务服务','类与对象','后端接口','数据库','数据模型'].includes(topic)?m.classes[0].name:names.slice(0,2).join(' · ')||base(f.path).replace(/\.[^.]+$/,'')
-    const line=f.ai?.line||m.points.find(p=>p.title===names[0])?.line||m.points[0]?.line||f.defs[0]?.start||m.classes[0]?.line||1
-    const structural=m.points.find(p=>p.line===line&&p.title===names[0])||m.points.find(p=>p.line===line)
-    const classTopic=m.classes.find(c=>c.name===title&&c.line===line)
-    const defined=parsed?.functions.find(d=>d.line===line)?.end||f.defs.find(d=>d.start===line)?.end
-    const leaf=point(f,line,title,topic,f.ai?line:classTopic?.end||structural?.end||defined)
-    groups.get(topic).push(leaf)
-    search.push(leaf,...f.defs.map(d=>({...point(f,d.start,d.name+'()','函数',parsed?.functions.find(x=>x.line===d.start)?.end||d.end),id:d.id})),
+    search.push(point(f,1,base(f.path),'文件'),...f.defs.map(d=>({...point(f,d.start,d.name+'()','函数',parsed?.functions.find(x=>x.line===d.start)?.end||d.end),id:d.id})),
       ...m.classes.map(d=>point(f,d.line,d.name+(d.bases.length?' 继承 '+d.bases.join('、'):''),'类',d.end)),
       ...m.events.map(e=>point(f,e.line,e.name,'事件')),...m.points.map(p=>point(f,p.line,p.title,p.type,p.end)))
   }
@@ -86,5 +64,20 @@ function mapKnowledge(data,symbols,entries,indexedJS){
     [...langs].join('、'),...issues,
     '本次复用 '+data.coverage.hits+' 份索引，'+(atlas.cached?'复用了依赖图。':'已更新依赖图。')
   ]
-  return {groups,streams,search,multiple,report}
+  const index=search.slice()
+  function setModules(modules){
+    groups.clear()
+    search.length=0
+    for(const m of modules){
+      if(!groups.has(m.title))groups.set(m.title,[])
+      for(const n of m.nodes){
+        const leaf={...n,file:n.path,end:n.line,type:m.title}
+        groups.get(m.title).push(leaf)
+        search.push(leaf)
+      }
+    }
+    search.push(...index)
+  }
+  setModules(atlas.plan?.architecture||atlas.partial||[])
+  return {groups,streams,search,multiple,report,setModules}
 }

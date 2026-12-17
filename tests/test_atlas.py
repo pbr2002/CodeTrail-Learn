@@ -9,6 +9,21 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import desk
 
 
+def respond(v,schema,course):
+    fields=schema['properties']
+    if 'order' in fields:
+        return dict(summary='已核对',goal='学习',order=list(range(len(v['chapters']))))
+    if 'groups' in fields:
+        return dict(summary='范围',groups=[dict(title='模块',paths=[x['path'] for x in v['files']])])
+    if 'modules' in fields:
+        nodes=[]
+        for f in v['files']:
+            i,t=next((i,t) for i,t in f['rows'] if t.strip())
+            nodes.append(dict(path=f['path'],line=i,anchor=t.strip()[:40],title='开始',detail='输入',call=''))
+        return dict(summary='架构',modules=[dict(title='主线',nodes=nodes)])
+    return course
+
+
 class AtlasTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
@@ -24,6 +39,50 @@ class AtlasTests(unittest.TestCase):
 
     def write(self,name,code):
         (self.root/name).write_text(code)
+
+    def test_deep_project_preview(self):
+        filler='# unrelated implementation detail\n'*250
+        self.write('launcher.py','from worker import calculate\n'+filler+
+                   'if __name__ == "__main__":\n    print(calculate(3))\n')
+        self.write('worker.py','from rules import adjust\n'+filler+
+                   'def calculate(x):\n    return adjust(x)\n')
+        self.write('rules.py',filler+'def adjust(x):\n    return x*2\n')
+        self.write('private.py','print(42)')
+        self.write('hidden.py',filler+'password="redacted"')
+        for i in range(30):self.write(f'a{i}.py',filler+'x=0')
+        proposal=self.call('map_preview')
+        files=proposal['files']
+        self.assertEqual([f['path'] for f in files[:3]],['launcher.py','worker.py','rules.py'])
+        self.assertEqual(len(files),24)
+        self.assertFalse({'private.py','hidden.py'} & {f['path'] for f in files})
+        self.assertLessEqual(sum(len(x)+1 for f in files for x in f['lines']),48000)
+        for f in files:
+            lines=(self.root/f['path']).read_text().splitlines()
+            self.assertEqual([lines[n-1] for n in f['numbers']],f['lines'])
+            self.assertLessEqual(len(f['lines']),140)
+            self.assertLessEqual(sum(len(x)+1 for x in f['lines']),4800)
+        self.assertIn(252,files[0]['numbers'])
+        self.assertIn(252,files[1]['numbers'])
+        self.assertIn(251,files[2]['numbers'])
+        self.assertNotIn(100,files[0]['numbers'])
+        def step(line,anchor):
+            return dict(path='launcher.py',line=line,anchor=anchor,title='入口',why='读入口',
+                        explain='查找调用',transition='检查返回值',question='输出？',
+                        answer='6',distractor='4',hint='看计算',reason='乘以二')
+        steps=[step(252,'__main__'),step(100,'unrelated')]
+        plan=dict(summary='测试',goal='读调用',chapters=[dict(title='第一章',goal='输入输出',steps=steps)])
+        def reply(prompt,v,schema,*args,**kw):
+            if 'chapters' in schema['properties'] and 'launcher.py' not in [x['path'] for x in v['files']]:
+                f=v['files'][0]
+                rows=[dict(step(i,t.strip()[:40]),path=f['path']) for i,t in f['rows'] if t.strip()][:2]
+                return dict(summary='测试',goal='测试',chapters=[dict(title='其他',goal='其他文件',steps=rows)])
+            return respond(v,schema,plan)
+        with patch.object(desk.coach,'invoke',side_effect=reply):
+            with self.assertRaises(ValueError):
+                self.call('map_enhance',token=proposal['token'],approve=True)
+            steps[1]=step(253,'calculate')
+            self.call('map_enhance',token=proposal['token'],approve=True)
+            self.assertEqual(self.call()['atlas']['plan']['chapters'][0]['steps'][1]['line'],253)
 
     def test_independent(self):
         self.write('a.py','v=input()\nif v:\n print(v)\n')
@@ -83,7 +142,7 @@ class AtlasTests(unittest.TestCase):
             token=request()['token']
             steps=[lesson(1,'term'),lesson(2,'print')]
             response=dict(summary='项目',goal='理解变量',chapters=[dict(title='第一章',goal='输入输出',steps=steps)])
-            invoke.return_value=response
+            invoke.side_effect=lambda p,v,schema,*a,**k:respond(v,schema,response)
             for changes in [dict(path='auth.py'),dict(line=5),dict(anchor='other'),dict(line=1,anchor='term'),
                             dict(line=True),dict(answer='msg'),dict(why='password')]:
                 steps[1]={**lesson(2,'print'),**changes}
@@ -92,7 +151,9 @@ class AtlasTests(unittest.TestCase):
             steps[1]=lesson(2,'print')
             result=enhance(token=token,approve=True)
             self.assertEqual(result['chapters'],1)
-            self.assertEqual(invoke.call_args.args[1]['files'],request()['files'])
+            sent=invoke.call_args.args[1]['files'][0]
+            preview=request()['files'][0]
+            self.assertEqual(sent,dict(path=preview['path'],rows=list(zip(preview['numbers'],preview['lines']))))
             self.assertEqual(self.call()['atlas']['plan']['chapters'][0]['steps'][1]['line'],2)
             invoke.reset_mock()
             self.assertEqual(enhance(token=token,approve=True)['chapters'],1)

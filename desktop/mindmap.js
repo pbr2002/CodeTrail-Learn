@@ -1,4 +1,4 @@
-// Offline project maps. Only numeric geometry and palette constants enter the SVG.
+// Validated Codex maps. Only numeric geometry and palette constants enter the SVG.
 // Names and code are always rendered as text.
 let disposeMap=null,mapBookmark=null,previewMapFile=null
 function drawGraph(data,projectData,coverageActions){
@@ -24,7 +24,7 @@ function drawGraph(data,projectData,coverageActions){
   }
   const cover=data.coverage
   const failed=files.filter(f=>f.parseFailed)
-  const badge=(failed.length?'已读取 ':'已分析 ')+cover.included+' / '+cover.candidateCount+' 份源码'+(cover.more||cover.offset?' · 分批':'')+(failed.length?' · '+failed.length+' 份解析失败':'')
+  const badge='已索引 '+cover.included+' / '+cover.candidateCount+' 份源码'+(cover.more||cover.offset?' · 分批':'')+(failed.length?' · '+failed.length+' 份解析失败':'')
   const mark=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+classIcons[k]+'"/></svg>'
   const entries=runEntries(files,symbols)
   const knowledge=mapKnowledge(data,symbols,entries,indexedJS)
@@ -39,6 +39,7 @@ function drawGraph(data,projectData,coverageActions){
     '<div class="mapSub"><div id="mapName"></div><small id="mapInfo"></small>'+
     '<span id="coverageSource"'+(!cover.scope&&!cover.only?' hidden':'')+'>'+esc(cover.only?base(cover.only):cover.scope||'整个项目')+'</span>'+
     control('mapCoverage','查看源码覆盖情况并选择目录',esc(badge)+' ▾')+'</div>'+
+    (coverageActions.needsPlan?'<div id="mapJob" hidden></div>':'')+
     '<div id="routeGoal" hidden></div>'+
     '<div id="mapStage" tabindex="0" aria-label="图形画布，可拖动，用加减键缩放，按 0 适应窗口"><div id="mapWorld"></div>'+
     '<div class="mapZoom">'+control('zoomOut','缩小','−')+control('zoomLabel','恢复原始大小','100%')+control('zoomIn','放大','+')+control('fitMap','适应窗口',mark('fit'))+'</div></div>'+
@@ -47,7 +48,7 @@ function drawGraph(data,projectData,coverageActions){
   $('atlasSearch').hidden=!knowledge.groups.size
   $('mapCoverage').onclick=coverageActions.openCoverage
   if(failed.length)$('mapCoverage').title='未能解析，已跳过入口识别：'+failed.map(f=>f.path).join('、')
-  let view=4,selected=null,wide=false
+  let view=4,wide=false
   let scale=1,dx=0,dy=0,nodes=[],links=[],labels=[],bounds,drag=null
   // Reading is independent of the workbench editor. Keep the graph and its
   // reading position mounted while the left hand pane follows each step.
@@ -108,10 +109,6 @@ function drawGraph(data,projectData,coverageActions){
     const y=row.offsetTop-body.scrollTop
     if(y<28||y+row.offsetHeight>body.clientHeight-28)body.scrollTop=row.offsetTop-body.clientHeight*.36
   }
-  function follow(name,line){
-    location={name,line}
-    if(!pane.hidden)preview(name,line)
-  }
   function compare(){
     if(location?.name)preview(location.name,location.line,location.end)
     else if(files.length)preview(files[0].path)
@@ -140,10 +137,6 @@ function drawGraph(data,projectData,coverageActions){
   }
   previewMapFile=name=>{
     if(view===4&&byPath.has(name)){locate({file:name,line:1});return}
-    if(view===0){
-      const target=nodes.find(n=>n.file===name)
-      if(target)fileDetails(target)
-    }
     location={name,line:1}
     setFocus(name)
     preview(name)
@@ -242,7 +235,7 @@ function drawGraph(data,projectData,coverageActions){
     for(const b of world.querySelectorAll('[data-node]')){
       const n=nodes[+b.dataset.node]
       b.onclick=()=>{
-        if(busy)return
+        if(busy&&!(coverageActions.needsPlan&&view===4))return
         n.action?.(n)
         if(n.file&&pane.hidden)compare()
       }
@@ -266,129 +259,11 @@ function drawGraph(data,projectData,coverageActions){
       }
     }
   }
-  function fileDetails(n){
-    selected=n?.file||null;setFocus(selected);highlight(n)
-    if(selected)follow(selected,1)
-    const defs=byPath.get(selected)?.defs||[]
-    details.innerHTML=n?'<div class="row"><strong>'+esc(selected)+'</strong></div>'+
-      '<div class="mapFuncs">'+defs.map(d=>'<button data-fn="'+d.id+'">'+esc(d.name)+'()</button>').join('')+
-      (!byPath.has(n.file)&&['entry','source','test'].includes(n.kind)?'<button id="analyseMapFile">尝试分析此文件</button>':'')+'</div>':
-      '<b>'+esc(projectData.name)+'</b><p>点分支折叠或展开，点文件在左侧查看源码和函数。</p>'
-    if($('analyseMapFile'))$('analyseMapFile').onclick=()=>coverageActions.only(n.file)
-    for(const b of details.querySelectorAll('[data-fn]'))b.onclick=()=>{
-      const d=symbols[+b.dataset.fn]
-      preview(selected,d.start,d.end)
-    }
-  }
-  function structure(){
-    const root=node(0,0,144,64,projectData.name,projectData.count+' 个文件','root','hub',()=>{closed.clear();pages.clear();selected=null;paint(0)})
-    const groups=projectData.groups.map(g=>({...g,size:Math.min(g.files.length,5)})).sort((a,b)=>b.size-a.size)
-    const sides=[[],[]],heights=[0,0]
-    for(const g of groups){
-      const side=heights[0]<=heights[1]?0:1
-      sides[side].push(g);heights[side]+=g.size+1
-    }
-    for(const [index,items] of sides.entries()){
-      const sign=index?1:-1
-      let y=0
-      const start=nodes.length
-      for(const g of items){
-        const open=!closed.has(g.kind),page=pages.get(g.kind)||0
-        const paths=open?g.files.slice(page*5,page*5+5):[]
-        const more=paths.length&&g.files.length>5
-        const height=Math.max(1,paths.length+Number(more))*76
-        const topic=node(sign*185,y+height/2,150,52,g.label+'  '+g.files.length,'',g.kind,'topic',()=>{
-          if(open)closed.add(g.kind);else closed.delete(g.kind)
-          paint(0)
-        },{open})
-        link(root,topic)
-        for(const [i,path] of paths.entries()){
-          const defs=byPath.get(path)?.defs||[]
-          const sub=defs.length?defs.slice(0,2).map(d=>d.name).join(' · ')+(defs.length>2?' …':''):
-            (path.includes('/')?path.slice(0,path.lastIndexOf('/')):path.split('.').pop().toUpperCase())
-          const leaf=node(sign*397,y+38+i*76,190,57,base(path),sub,g.kind,'leaf',fileDetails,{file:path,hint:path})
-          link(topic,leaf)
-        }
-        if(more){
-          const pagesCount=Math.ceil(g.files.length/5)
-          link(topic,node(sign*397,y+height-38,160,38,'下一组  '+(page+1)+' / '+pagesCount,'',g.kind,'more',()=>{
-            pages.set(g.kind,(page+1)%pagesCount);paint(0)
-          }))
-        }
-        y+=height+84
-      }
-      for(const n of nodes.slice(start))n.y-=(y-84)/2
-    }
-    renderCanvas()
-    fileDetails(nodes.find(n=>n.file===selected))
-  }
   const signature=JSON.stringify(files.map(f=>[f.path,f.sha]).sort(([a],[b])=>a.localeCompare(b)))
   const saved=mapBookmark?.project===project&&mapBookmark.signature===signature?mapBookmark:null
-  function entryControl(entry){
-    if(!entry)return null
-    const file=files[entry.f]
-    if(file.flow){
-      if(entry.script)return {name:entry.name,line:entry.start,body:file.flow.script}
-      return file.flow.functions.find(f=>f.line===entry.start&&f.name===entry.name)||null
-    }
-    const js=indexedJS(file)
-    if(js){
-      if(entry.script)return {name:entry.name,line:js.start,body:js.script}
-      return js.functions.find(f=>f.line===entry.start&&f.name===entry.name)||null
-    }
-    return /\.(?:kts?|java|c|cpp|cc|cs|cxx)$/i.test(file.path)&&!entry.script?kotlinFlow(file,entry):null
-  }
-  function localTarget(file, name, current){
-    if(file.flow){
-      const candidates=file.flow.functions.filter(f=>f.name===name&&f.line!==current.line)
-        .map(model=>({file,model}))
-      const [binding,member]=name.split('.')
-      for(const imp of file.flow.imports.filter(imp=>imp.name===binding&&Boolean(imp.member)!==Boolean(member))){
-        const folder=file.path.split('/').slice(0,-1)
-        if(imp.level>folder.length+1)continue
-        const prefix=imp.level?folder.slice(0,folder.length-(imp.level-1)):[]
-        const path=prefix.concat(imp.module?imp.module.split('.'):[]).join('/')
-        const moduleFiles=[path+'.py',path?path+'/__init__.py':'__init__.py'].map(p=>byPath.get(p)).filter(Boolean)
-        for(const dest of moduleFiles)
-          for(const model of dest.flow?.functions||[])
-            if(model.name===(imp.member||member))candidates.push({file:dest,model})
-      }
-      return candidates.length===1?candidates[0]:null
-    }
-    const js=indexedJS(file)
-    if(js){
-      const candidates=js.functions.filter(f=>f.name===name&&f.line!==current.line).map(model=>({file,model}))
-      for(const imp of js.imports.filter(item=>item.name===name)){
-        const parts=file.path.split('/').slice(0,-1)
-        let outside=false
-        for(const piece of imp.path.split('/')){
-          if(piece==='..'){if(!parts.length){outside=true;break}parts.pop()}
-          else if(piece!=='.'&&piece)parts.push(piece)
-        }
-        if(outside)continue
-        const path=parts.join('/')
-        const paths=[path,path+'.js',path+'.mjs',path+'.cjs',path+'/index.js']
-        for(const route of paths){
-          const dest=byPath.get(route)
-          if(!dest)continue
-          for(const model of indexedJS(dest)?.functions||[])if(model.exported===imp.member)candidates.push({file:dest,model})
-        }
-      }
-      return candidates.length===1?candidates[0]:null
-    }
-    if(!/\.kts?$/i.test(file.path))return null
-    const pkg=f=>f.text.match(/^\\s*package\\s+([\\w.]+)/m)?.[1]||''
-    const candidates=files.filter(f=>/\\.kts?$/i.test(f.path)&&pkg(f)===pkg(file)).flatMap(f=>f.defs.filter(d=>!d.indent&&d.name===name&&!(f===file&&d.start===current.line)).map(d=>({file:f,def:d})))
-    if(candidates.length!==1)return null
-    const c=candidates[0],model=kotlinFlow(c.file,c.def)
-    return model?{file:c.file,model}:null
-  }
   let saveTimer,restoring=true
   const pos=saved?.state||data.atlas.saved||{},workspace=project.workspace
   let lastState
-  const planner=routePlanner(knowledge,entries,files,data.atlas.deps)
-  const recommended=recommendedStart(files,entries,planner.paths,data.atlas.deps)
-  const wholeEntry=entries.find(e=>files[e.f].path===recommended)
   const progress=routeProgress(pos.done)
   const previous=new Map(pos.routeCursors||[])
   // Older versions kept a cursor per scope. Only resume an exact source match.
@@ -396,7 +271,7 @@ function drawGraph(data,projectData,coverageActions){
   let projectCursor=pos.projectCursor||previous.get(legacy)
   const scoped=!!(cover.scope||cover.only||cover.offset)
   function remember(now=false){
-    if(!mounted||restoring)return
+    if(!mounted||restoring||coverageActions.needsPlan)return
     clearTimeout(saveTimer)
     const write=()=>{
       if(!mounted||project?.workspace!==workspace)return
@@ -416,26 +291,38 @@ function drawGraph(data,projectData,coverageActions){
       const i=routeSteps.findIndex(s=>s.file===p.file&&s.line===p.line)
       if(i>=0){goStep(i);return}
     }
+    location={name:p.file,line:p.line,end:p.end}
     if(view===4){
-      for(const [key,group] of knowledge.groups){
-        const i=group.findIndex(n=>n.file===p.file)
+      const groups=[...knowledge.groups]
+      const exact=groups.some(([,group])=>group.some(n=>n.file===p.file&&n.line===p.line))
+      const match=n=>n.file===p.file&&(!exact||n.line===p.line)
+      for(const [key,group] of groups){
+        const i=group.findIndex(match)
         if(i<0)continue
         if(closed.delete(key)||(pages.get(key)||0)!==Math.floor(i/5)){
           pages.set(key,Math.floor(i/5));paint(4)
         }
         break
       }
-      const n=nodes.find(n=>n.file===p.file)
+      const n=nodes.find(match)
       if(n){highlight(n,true);describeFile(p.file)}
     }
-    location={name:p.file,line:p.line,end:p.end}
     preview(p.file,p.line,p.end)
   }
   function describeFile(path){
     const f=byPath.get(path)
-    const info=f.ai?'AI 推测 · '+f.ai.explain+' '+f.ai.next:
-      [...new Set(f.meta.points.map(v=>v.title))].slice(0,7).join(' · ')||f.path
+    const p=[...knowledge.groups.values()].flat().find(n=>n.file===path&&n.line===location?.line)
+    const info=p?.detail||f.path
     details.innerHTML='<strong>'+esc(base(path))+'</strong><p>'+esc(info)+'</p>'
+    if(p?.target){
+      const link=document.createElement('button')
+      link.textContent='查看 '+p.call+' 定义 · '+base(p.target.path)+' L'+p.target.line
+      link.onclick=()=>{
+        location={name:p.target.path,line:p.target.line}
+        preview(location.name,location.line)
+      }
+      details.append(link)
+    }else if(p?.call)details.append('推测 · '+p.call+' 的目标尚未核实')
   }
   body.onclick=e=>{
     const row=e.target.closest('.sourceRow')
@@ -452,10 +339,36 @@ function drawGraph(data,projectData,coverageActions){
   // Keep both source and graph visible as the split pane changes width.
   const featureLayout=()=>stage.clientWidth<510?'stack':stage.clientWidth<880?'right':'both'
   let layout
+  let overview=data.atlas.plan?.overview||''
+  let lastModules=''
+  box.updateAnalysis=state=>{
+    const key=JSON.stringify([state.modules,state.summary])
+    if(key===lastModules||!mounted)return
+    lastModules=key
+    overview=state.summary
+    knowledge.setModules(state.modules)
+    $('atlasSearch').hidden=!knowledge.groups.size
+    paint(4)
+  }
   function functional(){
     layout=featureLayout()
     const sections=[...knowledge.groups.entries()].sort((a,b)=>b[1].length-a[1].length)
-    const root=node(0,0,197,70,projectData.name,sections.length+' 个主题 · '+sections.reduce((n,[,g])=>n+g.length,0)+' 份源码','root','hub',()=>{
+    $('analysisWaiting')?.remove()
+    if(!sections.length){
+      bounds=null
+      scrollable=false
+      const waiting=document.createElement('div')
+      waiting.id='analysisWaiting'
+      waiting.innerHTML='<small>LEARN CODE　 /　 CODEX</small><strong>功能架构</strong><p id="analysisText"></p>'
+      stage.prepend(waiting)
+      $('analysisText').textContent=$('mapJob')?.querySelector('[role=status]')?.textContent||'此范围尚无已核验的功能模块。'
+      world.replaceChildren()
+      details.textContent=scoped?'此范围尚无 Codex 分析。点击「学习路线」返回完整项目。':'等待 Codex 返回已核验的功能架构。'
+      $('mapCoach').querySelector('p').textContent='确认源码范围后开始分析。已完成的模块会逐批显示。'
+      $('mapStepTip').textContent=''
+      return
+    }
+    const root=node(0,0,197,70,projectData.name,sections.length+' 个主题 · '+sections.reduce((n,[,g])=>n+g.length,0)+' 个节点','root','hub',()=>{
       pages.clear()
       if(closed.size)closed.clear()
       else for(const k of knowledge.groups.keys())closed.add(k)
@@ -503,39 +416,12 @@ function drawGraph(data,projectData,coverageActions){
     }
     detailed=true
     renderCanvas()
-    if(!pane.hidden)highlight(nodes.find(n=>n.file===displayed))
-    details.innerHTML='<strong>'+(knowledge.multiple?'独立脚本 · 分别阅读':'按功能分组')+'</strong><p>点主题展开或收起，点文件对照源码。</p>'
-  }
-  function projectPaths(){
-    const entry=wholeEntry,file=entry&&files[entry.f],model=entryControl(entry)
-    if(!file||!model)return {file,model,pieces:[]}
-    const pieces=[],seen=new Set()
-    // Each callee has its own control flow. The caller's next operation remains in its own lane.
-    function collect(file,model,depth,from){
-      const body=[]
-      for(const s of model.body){
-        const last=body.at(-1)
-        if(s.kind==='step'&&last?.kind==='step'){
-          last.endLine=s.endLine||s.line
-          last.title='连续语句 · L'+last.line+'–'+last.endLine
-        }else body.push({...s})
-      }
-      const name=from?model.name+'()':entry.script?(entry.name==='__main__'?'启动入口':'脚本启动'):'入口 · '+model.name+'()'
-      const graph=controlGraph(body,model.line,name,depth?13:21)
-      const part={file,model,graph,from,depth,targets:new Map()}
-      pieces.push(part)
-      seen.add(file.path+':'+model.line+':'+model.name)
-      for(const n of graph.nodes){
-        const target=n.target&&localTarget(file,n.target,model)
-        if(!target)continue
-        const key=target.file.path+':'+target.model.line+':'+target.model.name
-        part.targets.set(n.id,target)
-        if(depth<10&&pieces.length<60&&!seen.has(key))
-          collect(target.file,target.model,depth+1,{part,id:n.id})
-      }
+    if(!pane.hidden){
+      const exact=nodes.find(n=>n.file===displayed&&n.line===activeLine)
+      highlight(exact||nodes.find(n=>n.file===displayed))
+      if(exact){describeFile(displayed);return}
     }
-    collect(file,model,0,null)
-    return {file,model,pieces}
+    details.innerHTML='<strong>Codex · '+(data.atlas.plan?'功能架构':'阶段结果')+'</strong><p>'+esc(overview)+'</p>'
   }
   function findItem(){
     modal('定位源码','<input type="search" id="atlasQuery" placeholder="搜索文件、函数、类或功能"><div id="atlasResults"></div>',()=>matches[0]&&locate(matches[0]),'打开首项')
@@ -555,44 +441,13 @@ function drawGraph(data,projectData,coverageActions){
     if(view!==6)paint(6)
     else goStep(routeIndex)
   }
-  function projectLessons(pieces){
-    const lessons=[],seen=new Set()
-    const children=new Map(pieces.filter(p=>p.from).map(p=>[p.from.part.graph.nodes[p.from.id],p]))
-    function read(part){
-      for(const n of part.graph.nodes){
-        if(n.line&&!['join','end','opaque'].includes(n.kind)){
-          const f=part.file,key=JSON.stringify([f.path,n.line,f.sha])
-          const point=f.meta.points.find(p=>p.line===n.line&&['输入','清洗','输出','处理','存储','模型'].includes(p.type))
-          const type=({if:'条件',loop:'循环',return:'返回',origin:'入口',try:'异常'})[n.kind]||
-            (children.has(n)?'调用':point?.type|| (n.kind==='call'?'调用':'处理'))
-          const title=(n.kind==='step'||n.kind==='call'&&!children.has(n))&&point?point.title:
-            n.kind==='step'?'跟踪变量变化':n.title
-          const help=({origin:'先看这里接收什么，再顺着调用读。',if:'对照条件成立与不成立时，各自会走哪里。',loop:'看看每一轮做什么，以及何时离开循环。',return:'核对返回给调用方的值。'})[n.kind]||
-            (children.has(n)?'在左侧找到调用时传入的参数。下一步看函数在哪里接收它。':
-              type==='输出'?'把输出里的变量换成它们的值，预测你会看到什么。':
-              type==='输入'?'给这次输入选一个具体的值，记下它存在哪个变量里。':
-              '对照左侧代码，找出处理前后的值有什么变化。')
-          if(!seen.has(key)){
-            lessons.push({key,file:f.path,line:n.line,end:n.endLine,title,help,type})
-            seen.add(key)
-          }
-        }
-        if(children.has(n))read(children.get(n))
-      }
-    }
-    if(pieces.length)read(pieces[0])
-    return lessons
-  }
   let course,visiblePage=''
   const answers=new Map(pos.answers||[])
   const answerKey=s=>s.key+'|'+JSON.stringify([s.quiz?.question,s.quiz?.yes,s.quiz?.no])
   function routeView(){
     if(!course){
-      const traced=projectLessons(projectPaths().pieces)
-      const hasCalls=traced.some(s=>s.type==='调用'||s.file!==recommended)
-      const local=recommended?planner.steps(recommended,false):[]
-      const main=local[0]?.example?local:hasCalls?traced:local
-      course=readingCourse({main,byPath,groups:knowledge.groups,entries,deps:data.atlas.deps,
+      if(!data.atlas.plan)return
+      course=readingCourse({main:[],byPath,groups:knowledge.groups,entries,deps:data.atlas.deps,
         plan:data.atlas.plan,limited:cover.more||cover.scanLimited})
       routeSteps=course.steps
     }
@@ -781,9 +636,7 @@ function drawGraph(data,projectData,coverageActions){
   $('atlasRoute').onclick=openRoute
 
   function paint(next){
-    // Only two modes. Keep the directory as the architecture fallback when
-    // there are no indexed source files, including partially readable projects.
-    view=next===6?6:knowledge.groups.size?4:0
+    view=next===6&&data.atlas.plan?6:4
     const learning=view===6
     $('routeGoal').hidden=true
     $('mapCoach').innerHTML='<h3></h3><p></p><p id="mapStepTip"></p>'
@@ -791,7 +644,7 @@ function drawGraph(data,projectData,coverageActions){
     $('atlasRoute').setAttribute('aria-pressed',String(learning))
     $('mapName').innerHTML=mark('root')+'<b>'+esc(projectData.name)+'</b>'
     $('mapInfo').hidden=learning
-    $('mapInfo').textContent=view===4?knowledge.groups.size+' 个主题':projectData.count+' 个文件'
+    $('mapInfo').textContent=knowledge.groups.size?knowledge.groups.size+' 个主题':''
     box.classList.toggle('readingRoute',learning)
     const coach=$('mapCoach')
     coach.querySelector('h3').textContent=learning?'这次怎么学':'了解项目分工'
@@ -800,8 +653,7 @@ function drawGraph(data,projectData,coverageActions){
     detailed=false
     nodes=[];links=[];labels=[]
     if(learning)routeView()
-    else if(view===4)functional()
-    else structure()
+    else functional()
     suggestMapQuestion()
     refreshHint()
   }
@@ -883,12 +735,12 @@ function drawGraph(data,projectData,coverageActions){
   }
   const same=pos.revision===data.atlas.revision
   // Map the former runtime views to architecture and retain the source pane.
-  const resumeRoute=recommended&&(same?pos.view===6:coverageActions.opening)
-  const first=!scoped&&(coverageActions.forceRoute||resumeRoute)?6:4
+  const resumeRoute=data.atlas.plan&&(same?pos.view===6:coverageActions.opening)
+  const first=!coverageActions.needsPlan&&!scoped&&(coverageActions.forceRoute||resumeRoute)?6:4
   if(same){
     for(const k of pos.closed||[])closed.add(k)
     for(const [k,v] of pos.pages||[])pages.set(k,v)
-    if(first===4&&pos.source&&byPath.has(pos.source)){
+    if(!coverageActions.needsPlan&&first===4&&pos.source&&byPath.has(pos.source)){
       location={name:pos.source,line:pos.line,end:pos.end}
       preview(pos.source,pos.line,pos.end)
     }

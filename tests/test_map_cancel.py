@@ -49,6 +49,31 @@ class MapProcessTests(unittest.TestCase):
                     proc.kill()
                     proc.communicate()
 
+    def test_map_timeout_categories_and_privacy(self):
+        for event,expect in [('{"type":"turn.started"}','已开始处理'),
+                             ('{"type":"error","message":"reconnecting hidden_data"}','重连'),
+                             ('{"type":"error","message":"rate limit hidden_data"}','频率'),
+                             ('{"type":"turn.failed","error":"usage limit hidden_data"}','额度'),
+                             ('{"type":"turn.failed","error":"unauthorized hidden_data"}','登录'),
+                             ('invalid hidden_data','开始信号')]:
+            err=subprocess.TimeoutExpired('codex',300,output=event.encode())
+            self.assertIn(expect,coach.map_timeout(err))
+            self.assertNotIn('hidden_data',coach.map_timeout(err))
+
+    def test_map_timeout_recover_only_complete_final_file(self):
+        from unittest.mock import patch
+        def command(cmd,**kw):
+            if 'login' in cmd:return subprocess.CompletedProcess(cmd,0,b'Logged in using ChatGPT',b'')
+            self.assertIn('--json',cmd)
+            self.assertEqual(kw['timeout'],300)
+            Path(cmd[cmd.index('--output-last-message')+1]).write_text(body)
+            raise subprocess.TimeoutExpired('codex',300,output=b'{"type":"turn.started"}')
+        with patch.object(coach,'environment',return_value=('/fake',{})),patch.object(coach,'run_map_command',side_effect=command):
+            body='{"summary":"ok"}'
+            self.assertEqual(coach.invoke('test',{}, {},map_generation=True),dict(summary='ok'))
+            body='{"summary":"'
+            with self.assertRaisesRegex(ValueError,'已开始处理'):coach.invoke('test',{}, {},map_generation=True)
+
     def test_times_out(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             coach.run_map_command([sys.executable, "-c", "import time;time.sleep(30)"], timeout=.1)

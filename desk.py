@@ -503,7 +503,10 @@ def run(q):
             def collect():return local_sources(root,q,cache)
             if a=='sources':return collect()
             invoke=partial(coach.invoke,map_generation=True)
-            return atlas.action(cache,project_id(root),q,collect,invoke,BLOCKED_NAME)
+            def progress(state):
+                if __name__=='__main__' and q.get('stream'):
+                    print(json.dumps({'progress':state},ensure_ascii=False),flush=True)
+            return atlas.action(cache,project_id(root),q,collect,invoke,BLOCKED_NAME,progress)
     if a=='check_preview':
         checked(root,q)
         return local_checks.run(root,q,read,project_kind,BLOCKED_NAME,SENSITIVE)
@@ -528,7 +531,7 @@ if __name__=='__main__':
         if isinstance(request,dict) and request.get('action')=='switch_account':
             result['data']['switched']=False
     except subprocess.TimeoutExpired:
-        result={'error':'等待 Codex 超时，请检查登录和网络后重试。'}
+        result={'error':'检查 Codex 登录状态超时，请重新连接。' if request and request.get('action')=='map_enhance' else '等待 Codex 超时，请检查登录和网络后重试。'}
     except UnicodeError:
         result={'error':'请打开 UTF-8 文本文件。'}
     except (KeyError,TypeError,ValueError,OSError,sqlite3.Error,subprocess.SubprocessError) as exc:
