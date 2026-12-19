@@ -78,6 +78,25 @@ class MapProcessTests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             coach.run_map_command([sys.executable, "-c", "import time;time.sleep(30)"], timeout=.1)
 
+    def test_failed_command_leaves_no_background_child(self):
+        # A failed launcher can exit before its worker, with all pipes closed.
+        script = ('import subprocess,sys; '
+                  'p=subprocess.Popen([sys.executable,"-c","import time;time.sleep(10)"],'
+                  'stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); '
+                  'print(p.pid); sys.exit(2)')
+        run = coach.run_map_command([sys.executable, "-c", script], stdout=subprocess.PIPE, timeout=5)
+        self.assertEqual(run.returncode,2)
+        child = int(run.stdout)
+        try:
+            deadline = time.monotonic()+1
+            while time.monotonic()<deadline:
+                os.kill(child,0)
+                time.sleep(.02)
+        except ProcessLookupError:
+            return
+        os.kill(child,signal.SIGKILL)
+        self.fail('worker survived its failed launcher')
+
 
 if __name__ == "__main__":
     unittest.main()

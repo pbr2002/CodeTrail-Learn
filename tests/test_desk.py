@@ -19,6 +19,12 @@ with tempfile.TemporaryDirectory() as td:
         try:run(action,**kw)
         except ValueError:return
         raise AssertionError('Operation must be rejected')
+    with desk.connect() as db:
+        db.execute("INSERT INTO preferences VALUES ('map_layout','dual')")
+    denied('get_map_layout')
+    denied('set_map_layout',layout='dual')
+    with desk.connect() as db:
+        assert db.execute("SELECT value FROM preferences WHERE key='map_layout'").fetchone()['value']=='dual'
     def git(*args):
         return desk.changes.git(root,'-c','user.name=Test','-c','user.email=test@example.invalid',*args)
     name='样例.kt'

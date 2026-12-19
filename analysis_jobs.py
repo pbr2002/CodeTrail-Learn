@@ -7,9 +7,12 @@ from pathlib import Path
 
 import atlas
 import coach
+from analysis_scope import batches, dependency_context, file_parts, fits, wire_size
 
-MODEL, EFFORT = 'gpt-6-luna', 'max'
 ENGINE = 'codex-050-v1'
+STRATEGY = 'codex-batches-053-v1'
+# 0.5.2 used this fixed pair; its saved work is valid only for this same pair.
+LEGACY_SELECTION = ('gpt-6-luna','max')
 S = atlas.STRING
 N = {'type':'integer'}
 record = atlas.record
@@ -30,29 +33,33 @@ DESIGN = RULES + """
 def numbered(chunks):
     return [dict(path=c['path'],rows=list(zip(c['numbers'],c['lines']))) for c in chunks]
 
-OUTLINE = record(summary=S, groups=array(record(title=S, paths=array(S))))
-PLAN = RULES + """
-从入口、定义和依赖线索识别用途。summary 概括项目和各部分如何协作。按职责将 files 划分为分析批次，给出简短中文标题和 paths。每个文件必须恰好出现一次。不要把独立脚本编成调用链。"""
 TEACH = atlas.TEACH + """
 根据 architecture 设计有连续性的章节，并复核模块关联和课程是否符合证据。summary 明确证据缺口或有疑问的关联，不能把推测当成调用。第一章跟随具体输入读到输出或片段边界。why 连接前一步，explain 指出读哪个变量、如何操作和结果。每个批次只讲 files 内的位置。"""
+COMBINED = record(architecture=ARCH,course=atlas.COURSE)
+COMBINE = DESIGN + '\n' + TEACH + """
+这是一次小项目分析。先用同一份 files 填写 architecture（功能架构），再依据该结果填写 course（学习路线）。两部分都必须独立给出可核对的原文位置。"""
 AUDIT = record(summary=S, goal=S, order=array(N))
 REVIEW = RULES + """
-核对全项目的模块关系和教学顺序。files 仅包括关键定位行，chapters 按原序给出章节和步骤位置，modules 是架构证据。order 给出最适合入门的章节下标排列（从0开始，每章恰好一次）。summary 说明整体协作、冲突或无法证实的推测；goal 概括项目学习目标。"""
+复核全项目的模块关系和教学顺序。chapters 按原序给出每章首尾步骤，modules 给出代表节点，files 只有部分已核对的定位行。缺失的内容不得推断。order 给出最适合入门的章节下标排列（从0开始，每章恰好一次）。summary 说明整体协作、冲突或无法证实的推测；goal 概括项目学习目标。"""
 DELAY = 8
+
+
+class Phased(ValueError):
+    """One bundled response did not work; continue in the existing staged flow."""
+
+
+def retry_reason(message):
+    if message.startswith('Codex 暂未返回回答'):return 'Codex 未返回结果（原因未确认）'
+    if '频率' in message:return 'Codex 频率限制'
+    if '超时' in message or '5 分钟' in message:return 'Codex 响应超时'
+    if any(word in message for word in ('连接','重连','网络')):return 'Codex 连接中断'
+    return '返回未通过校验'
 
 
 def label(value, limit=120):
     if not isinstance(value,str) or not value.strip() or len(value)>limit or atlas.SECRET.search(value):
         raise ValueError('Codex 返回的说明缺失或无法安全使用。')
     return value.strip()
-
-
-def check_outline(raw, paths):
-    groups = raw['groups']
-    if sorted(p for g in groups for p in g['paths']) != sorted(paths):
-        raise ValueError('分组未覆盖确认的文件，或重复引用了文件。')
-    return dict(summary=label(raw['summary'],600),
-                groups=[dict(title=label(g['title']),paths=g['paths']) for g in groups if g['paths']])
 
 
 def check_arch(raw, valid):
@@ -116,47 +123,121 @@ def split_files(files):
     return [[dict(path=f['path'],rows=r)] for r in (rows[:i],rows[i:])]
 
 
-def batches(files):
-    group, size = [], 0
-    for f in files:
-        cost = sum(len(s)+8 for _,s in f['rows'])
-        if group and (len(group)>=5 or size+cost>8500):
-            yield group
-            group, size = [], 0
-        group.append(f)
-        size += cost
-    if group:
-        yield group
-
-
 def evidence(files):
     return {f['path']:dict(f['rows']) for f in files}
 
 
+def valid_sections(groups,items,paths):
+    # Stored nodes have already passed anchor checks and no longer include anchors.
+    if not isinstance(groups,list) or not groups:
+        return False
+    fields = ('title','detail','call') if items=='nodes' else ('title','why','explain','question',
+                                                               'answer','distractor','hint','reason')
+    for group in groups:
+        if not isinstance(group,dict) or not group.get('title') or (items=='steps' and not group.get('goal')):
+            return False
+        if not isinstance(group.get(items),list) or not group[items]:
+            return False
+        for row in group[items]:
+            if not isinstance(row,dict) or not all(isinstance(row.get(k),str) for k in fields):
+                return False
+            path,line = row.get('path'),row.get('line')
+            if not isinstance(path,str) or path not in paths or type(line) is not int or line<1:
+                return False
+            if isinstance(paths[path],dict) and line not in paths[path]:
+                return False
+    return True
+
+
+def cached_plan(row):
+    plan = atlas.cached_object(row)
+    paths = plan.get('fingerprints')
+    if (plan.get('engine')==ENGINE and isinstance(paths,dict)
+            and valid_sections(plan.get('architecture'),'nodes',paths)
+            and valid_sections(plan.get('chapters'),'steps',paths)):
+        return plan
+
+
+def failures_key(revision):
+    return atlas.digest(['map-file-failures-058',revision])
+
+
+def failed_run(db,bucket,revision):
+    row=db.execute('SELECT body FROM analysis_parts WHERE bucket=? AND id=?',
+                   (bucket,failures_key(revision))).fetchone()
+    run=atlas.cached_object(row)
+    plan=run.get('plan')
+    if not isinstance(plan,dict) or plan.get('engine')!=ENGINE or not isinstance(run.get('id'),str):
+        return {}
+    paths, failed, pair=plan.get('fingerprints'),run.get('failures'),plan.get('selection')
+    if (not isinstance(paths,dict) or not isinstance(failed,list) or not failed or
+        type(run.get('regenerate')) is not bool or
+        not isinstance(pair,dict) or not all(isinstance(pair.get(k),str) for k in ('model','effort')) or
+        not isinstance(plan.get('epoch'),str)):
+        return {}
+    for key,items in (('architecture','nodes'),('chapters','steps')):
+        if plan.get(key)!=[] and not valid_sections(plan.get(key),items,paths):return {}
+    for f in failed:
+        if (not isinstance(f,dict) or not isinstance(f.get('path'),str) or f['path'] not in paths or
+            f.get('stage') not in ('design','course') or not isinstance(f.get('reason'),str) or
+            any(type(f.get(k)) is not int or f[k]<1 for k in ('line','end','batchSize')) or f['end']<f['line']):
+            return {}
+    return run
+
+
+def check_order(raw,count):
+    order = raw['order']
+    if not all(type(i) is int for i in order) or sorted(order)!=list(range(count)):
+        raise ValueError('未能核对章节顺序。')
+    return dict(order=order,summary=label(raw['summary'],600),goal=label(raw['goal'],220))
+
+
+def valid_stored_part(saved,kind,valid):
+    if not isinstance(saved,dict) or not saved.get('summary'):return False
+    if kind=='design':return valid_sections(saved.get('modules'),'nodes',valid)
+    return saved.get('goal') and valid_sections(saved.get('chapters'),'steps',valid)
+
+
 class Analysis:
-    def __init__(self, db, scan, files, invoke, notify, collect):
+    def __init__(self, db, scan, files, invoke, notify, collect, selection, epoch):
         self.db, self.scan, self.files = db, scan, files
         self.atlas, self.invoke = scan['atlas'], invoke
         self.notify, self.collect = notify, collect
-        self.versions = {f['path']:f['version'] for f in scan['files']}
+        self.selection, self.epoch = selection, epoch
+        self.dependencies,self.fingerprints,self.uncertain = dependency_context(scan,files)
         self.valid = evidence(files)
         self.limit = 2
         self.cooldown = 0
         self.modules = []
         self.summary = ''
-        self.reused = []
-        self.fingerprints = {f['path']:atlas.digest([self.versions[f['path']],f]) for f in files}
+        self.reused = 0
+        self.fallback_reason = ''
         self.chapters = []
+        self.failures = []
 
     def save(self,key,data):
         self.db.execute('INSERT OR REPLACE INTO analysis_parts VALUES (?,?,?)',
                         (self.atlas['bucket'],key,json.dumps(data,ensure_ascii=False)))
         self.db.commit()
 
-    def cached(self,key):
+    def cached(self,key,kind,valid):
         row = self.db.execute('SELECT body FROM analysis_parts WHERE bucket=? AND id=?',
                               (self.atlas['bucket'],key)).fetchone()
-        return json.loads(row[0]) if row else None
+        saved = atlas.cached_object(row)
+        if not saved:return {}
+        if kind not in ('audit','combined') and saved.get('split') is True:return saved
+        try:
+            if kind=='audit':return check_order(saved,len(self.chapters))
+            if kind=='combined':
+                if saved.get('phased') is True and saved.get('reason') in ('Codex 响应超时','返回未通过校验'):
+                    return saved
+                if (valid_stored_part(saved.get('architecture'),'design',valid)
+                        and valid_stored_part(saved.get('course'),'course',valid)):
+                    return saved
+            elif valid_stored_part(saved,kind,valid):return saved
+        except (KeyError,TypeError,ValueError):
+            pass
+        return {}
 
     def verify(self):
         current = self.collect()['atlas']
@@ -164,25 +245,23 @@ class Analysis:
         if current['revision'] != self.atlas['revision'] or current['bucket'] != self.atlas['bucket']:
             raise ValueError('分析期间源码已变化，请重新确认发送范围。')
 
-    def progress(self,stage,done,total,active):
+    def progress(self,stage,done,total,active='',retry=''):
         self.notify(dict(stage=stage,done=done,total=total,active=active,
+                         retry=retry or self.fallback_reason,reused=self.reused,
                          modules=self.modules,summary=self.summary))
 
-    def run_group(self,kind,stage,groups):
+    def run_group(self,kind,stage,groups,audit=None):
         # Single SQLite writer. Only independent requests run on workers.
         queue, running, results = [], {}, {}
-        def enqueue(order, files, title, attempt=0):
+        def enqueue(order, files, title, attempt=0, retry=''):
             paths = [f['path'] for f in files]
             valid = evidence(files)
             context = {}
             if kind=='audit':
                 prompt, schema = REVIEW, AUDIT
-                context = dict(chapters=[(c['title'],[(s['path'],s['line'],s['title']) for s in c['steps']])
-                                         for c in self.chapters],
-                               modules=[(m['title'],[(n['path'],n['line'],n['title'],n.get('target'))
-                                          for n in m['nodes']]) for m in self.modules])
-            elif kind=='outline':
-                prompt, schema = PLAN, OUTLINE
+                context = audit
+            elif kind=='combined':
+                prompt, schema = COMBINE, COMBINED
             elif kind=='design':
                 prompt, schema = DESIGN, ARCH
                 if title:
@@ -195,27 +274,34 @@ class Analysis:
                               detail=n['detail'],call=n.get('target') or ('推测' if n.get('uncertain') else ''))
                          for m in self.modules for n in m['nodes'] if n['line'] in valid.get(n['path'],{})]
                 context = dict(architecture=nodes)
-            key = atlas.digest([ENGINE,kind,files,context,[self.versions[p] for p in paths]])
-            saved = self.cached(key)
-            if saved and saved.get('split'):
-                for index,part in enumerate(split_files(files)):
-                    enqueue(order+(index,),part,title,attempt+1)
-            elif saved:
+            invalidators = self.fingerprints if kind=='audit' else [self.fingerprints[p] for p in paths]
+            key = atlas.digest([STRATEGY,self.selection,self.epoch,kind,prompt,files,context,invalidators])
+            saved = self.cached(key,kind,valid)
+            if not saved and not self.epoch and self.selection==LEGACY_SELECTION:
+                legacy_key=atlas.digest(['codex-batches-052-v1',kind,prompt,files,context,invalidators])
+                saved=self.cached(legacy_key,kind,valid)
+            if kind=='combined' and saved.get('phased'):raise Phased(saved['reason'])
+            parts = split_files(files) if saved.get('split') and files and attempt<2 else []
+            if len(parts)>1:
+                for index,part in enumerate(parts):
+                    enqueue(order+(index,),part,title,attempt+1,'此前超时，缩小范围')
+            elif saved and not saved.get('split'):
                 results[order] = saved
+                self.reused += 1
             else:
                 queue.append(dict(order=order,files=files,key=key,title=title,attempt=attempt,
-                                  args=(prompt,dict(files=files,**context),schema,MODEL,EFFORT)))
+                                  retry=retry,args=(prompt,dict(files=files,**context),schema,*self.selection)))
         for i,(group,title) in enumerate(groups):
             enqueue((i,),group,title)
 
-        def report(msg=''):
+        def report(msg='',retry=''):
             if kind=='design':
-                self.modules = self.reused + [m for k in sorted(results) for m in results[k]['modules']]
+                self.modules = [m for k in sorted(results) for m in results[k]['modules']]
                 if not self.summary and results:
-                    self.summary = next(iter(results.values()))['summary']
+                    self.summary = results[min(results)]['summary']
             names = []
             for j in running.values():
-                first = j['files'][0]
+                first = j['files'][0] if j['files'] else dict(path='全项目',rows=[])
                 rows = first['rows']
                 title = j['title'] or Path(first['path']).name
                 if len(j['files'])==1 and rows:
@@ -225,7 +311,9 @@ class Analysis:
                 if j['attempt']:
                     title = f"重试 {j['attempt']}/2 · " + title
                 names.append(title)
-            self.progress(stage,len(results),len(results)+len(queue)+len(running),msg or '、'.join(names))
+            reasons=list(dict.fromkeys(j['retry'] for j in list(running.values())+queue if j['retry']))
+            self.progress(stage,len(results),len(results)+len(queue)+len(running),
+                          msg or '、'.join(names),retry or '；'.join(reasons))
         report()
         pool = ThreadPoolExecutor(max_workers=2)
         try:
@@ -236,7 +324,7 @@ class Analysis:
                     running[pool.submit(self.invoke,*job['args'])] = job
                 report()
                 if not running:
-                    report('等待频率限制解除，将串行重试')
+                    report('', 'Codex 频率限制，等待后串行重试')
                     time.sleep(max(0,self.cooldown-time.monotonic()))
                     continue
                 done,_ = wait(running,return_when=FIRST_COMPLETED)
@@ -247,12 +335,10 @@ class Analysis:
                     try:
                         raw = future.result()
                         if kind=='audit':
-                            order = raw['order']
-                            if not all(type(i) is int for i in order) or sorted(order)!=list(range(len(self.chapters))):
-                                raise ValueError('未能核对章节顺序。')
-                            output = dict(order=order,summary=label(raw['summary'],600),goal=label(raw['goal'],220))
-                        elif kind=='outline':
-                            output = check_outline(raw,valid)
+                            output = check_order(raw,len(self.chapters))
+                        elif kind=='combined':
+                            output = dict(architecture=check_arch(raw['architecture'],valid),
+                                          course=atlas.checked_course(raw['course'],valid))
                         elif kind=='design':
                             output = check_arch(raw,valid)
                         else:
@@ -261,25 +347,39 @@ class Analysis:
                         message = str(error) if isinstance(error,ValueError) else '返回格式无法核对。'
                         if isinstance(error,subprocess.TimeoutExpired):
                             message = '检查 Codex 登录状态超时。'
-                        if any(s in message for s in ('额度','登录','CLI','模型','未安装')):
+                        reason=retry_reason(message)
+                        global_failure=any(s in message for s in ('额度','登录','CLI','模型','未安装'))
+                        if (isinstance(error,subprocess.TimeoutExpired) or global_failure and
+                            reason not in ('Codex 响应超时','Codex 未返回结果（原因未确认）')):
                             raise ValueError(message) from None
+                        if kind=='combined' and reason in ('Codex 响应超时','返回未通过校验'):
+                            self.save(key,dict(phased=True,reason=reason))
+                            raise Phased(reason) from None
                         if attempt>=2:
+                            if kind in ('combined','design','course'):
+                                for file in files:
+                                    row=file['rows']
+                                    self.failures.append(dict(path=file['path'],stage='design' if kind=='combined' else kind,reason=reason,
+                                        line=row[0][0],end=row[-1][0],batchSize=len(files)))
+                                report('',reason+' · 已保留其他批次结果')
+                                continue
                             raise ValueError(stage+'已暂停，已达重试上限。'+message) from None
                         if '频率' in message:
                             self.limit = 1
                             self.cooldown = time.monotonic()+DELAY*(2**attempt)
-                        parts = split_files(files) if '超时' in message or '5 分钟' in message else [files]
+                        parts = split_files(files) if kind not in ('audit','combined') and reason=='Codex 响应超时' else [files]
                         if len(parts)>1:
                             self.save(key,dict(split=True))
                             for i,part in enumerate(parts):
-                                enqueue(job['order']+(i,),part,job['title'],attempt+1)
+                                enqueue(job['order']+(i,),part,job['title'],attempt+1,reason+'，缩小范围')
                         else:
                             job['attempt'] += 1
+                            job['retry']=reason
                             if '频率' not in message:
                                 prompt, *rest = job['args']
                                 job['args'] = (prompt+'\n上次未通过校验，请严格核对路径、原文和行号。只返回精简且证据充足的结果。',*rest)
                             queue.append(job)
-                        report(('缩小范围，拆成两个任务' if len(parts)>1 else '重新核对')+' · 重试 '+str(attempt+1)+'/2')
+                        report('',reason+('，缩小范围' if len(parts)>1 else '')+' · 重试 '+str(attempt+1)+'/2')
                         continue
                     self.save(key,output)
                     results[job['order']] = output
@@ -292,67 +392,114 @@ class Analysis:
             coach.reset_map_workers()
         return [results[k] for k in sorted(results)]
 
-    def previous(self):
-        row = self.db.execute('SELECT body FROM study_plans WHERE bucket=? ORDER BY rowid DESC LIMIT 1',
-                              (self.atlas['bucket'],)).fetchone()
-        prior = json.loads(row[0]) if row else {}
-        if prior.get('engine')!=ENGINE or not prior.get('fingerprints'):
-            return self.files
-        unchanged = {p for p,v in self.fingerprints.items() if prior['fingerprints'].get(p)==v}
-        # Never keep a chapter that references a deleted/modified file. Include
-        # all files co-taught in that chapter or module in the same review.
-        units = [{n['path'] for n in m['nodes']} for m in prior['architecture']]
-        units += [{s['path'] for s in c['steps']} for c in prior['chapters']]
-        before = None
-        while before!=unchanged:
-            before = unchanged.copy()
-            for names in units:
-                if not names<=unchanged:
-                    unchanged.difference_update(names)
-        self.reused = [m for m in prior['architecture'] if all(n['path'] in unchanged for n in m['nodes'])]
-        self.chapters = [c for c in prior['chapters'] if all(s['path'] in unchanged for s in c['steps'])]
-        return [f for f in self.files if f['path'] not in unchanged]
-
     def review(self):
-        # Recheck the combined sequence using only lines in the consented set.
-        selected = {(n['path'],n['line']) for m in self.modules for n in m['nodes']}
-        selected.update((s['path'],s['line']) for c in self.chapters for s in c['steps'])
-        lines = [dict(path=f['path'],rows=[r for r in f['rows'] if (f['path'],r[0]) in selected])
-                 for f in self.files]
-        parts = self.run_group('audit','复核全局架构与章节顺序',[(lines,'')])
-        result = parts[0]
-        if len(parts)>1:
-            result['summary'] = ' '.join(p['summary'] for p in parts)
+        # Keep every chapter number, but send only representative verified lines.
+        selected={}
+        def point(row):
+            path,line = row['path'],row['line']
+            selected.setdefault((path,line),self.valid[path][line][:180])
+            return (path,line,row['title'])
+        chapters=[(c['title'],[point(s) for s in c['steps'][::max(1,len(c['steps'])-1)]]) for c in self.chapters]
+        modules=[]
+        for module in self.modules:
+            representative=next((n for n in module['nodes'] if n.get('target')),module['nodes'][0])
+            modules.append((module['title'],point(representative),representative.get('target')))
+        lines=[]
+        by_path={}
+        for (path,line),source in selected.items():
+            if path not in by_path:
+                by_path[path]=[]
+                lines.append(dict(path=path,rows=by_path[path]))
+            by_path[path].append((line,source))
+            if wire_size(lines)>3000:
+                by_path[path].pop()
+                if not by_path[path]:
+                    lines.pop()
+                    del by_path[path]
+                break
+        audit=dict(chapters=chapters,modules=modules)
+        result = self.run_group('audit','复核全局架构与章节顺序',[(lines,'全项目')],audit)[0]
         self.chapters = [self.chapters[i] for i in result['order']]
         self.summary = result['summary']
         return result
 
     def run(self):
-        self.db.commit()
-        self.save(self.atlas['revision'],dict(started=True))
-        pending = self.previous()
-        groups = [(pending,'')] if pending else []
-        if len(list(batches(pending)))>1:
-            # The project outline receives a smaller, still consented sample.
-            brief = [dict(path=f['path'],rows=[r for r in f['rows'] if r[1].strip()][:10]) for f in pending]
-            outline = self.run_group('outline','理解全局与划分模块',[(brief,'')])
-            self.summary = ' '.join(o['summary'] for o in outline)
-            by_path = {f['path']:f for f in self.files}
-            groups = [(part,g['title']) for o in outline for g in o['groups']
-                      for part in batches([by_path[p] for p in g['paths']])]
-        self.run_group('design','分析功能架构与模块',groups)
-        resolve_calls(self.modules,self.scan,self.valid)
-        self.progress('核对调用位置与模块关系',1,1,'')
-        plans = self.run_group('course','设计学习路线并复核逻辑',groups)
-        self.chapters.extend(chapter for plan in plans for chapter in plan['chapters'])
-        if not self.chapters:
-            raise ValueError('缺少可用章节，请重新核对分析范围。')
-        combined = self.review() if self.reused or len(plans)>1 else plans[0]
+        combined=None
+        if self.uncertain:
+            self.progress('部分依赖无法确认，源码有改动时重新分析已确认范围',0,0)
+        if fits(self.files):
+            try:
+                results=self.run_group('combined','一次生成项目架构与学习路线',[(self.files,'整个项目')])
+            except Phased as error:
+                reason=str(error)
+                self.fallback_reason=reason+'，切换到分批分析'
+                self.progress('准备分批分析',0,0)
+                parts=split_files(self.files) if reason=='Codex 响应超时' else [self.files]
+                groups=[(part,'') for part in parts]
+            else:
+                if not results:return self.plan({})
+                result=results[0]
+                self.modules=result['architecture']['modules']
+                self.summary=result['architecture']['summary']
+                combined=result['course']
+                self.chapters=combined['chapters']
+                resolve_calls(self.modules,self.scan,self.valid)
+        else:
+            groups=batches(self.files,self.dependencies)
+            self.progress('已按本机依赖与目录划分源码',0,len(groups))
+        if not combined:
+            self.run_group('design','分析功能架构与模块',groups)
+            resolve_calls(self.modules,self.scan,self.valid)
+            self.progress('核对调用位置与模块关系',1,1)
+            blocked={f['path'] for f in self.failures}
+            course_groups=[([f for f in group if f['path'] not in blocked],title) for group,title in groups]
+            plans = self.run_group('course','设计学习路线并复核逻辑',
+                                   [(group,title) for group,title in course_groups if group])
+            self.chapters.extend(chapter for plan in plans for chapter in plan['chapters'])
+            combined = self.review() if len(plans)>1 and not self.failures else plans[0] if plans else {}
+        return self.plan(combined)
+
+    def retry_file(self,path,previous,failures):
+        self.modules=previous['architecture']
+        self.chapters=previous['chapters']
+        had_chapters=bool(self.chapters)
+        self.summary=previous['overview']
+        failed=[f for f in failures if f['path']==path]
+        self.failures=[f for f in failures if f['path']!=path]
+        file=next(f for f in self.files if f['path']==path)
+        title=Path(path).name
+
+        def recover(kind,areas):
+            groups=[]
+            for lo,hi in sorted(set(areas)):
+                rows=[r for r in file['rows'] if lo<=r[0]<=hi]
+                if rows:
+                    groups.extend(([part],title) for part in file_parts(dict(path=path,rows=rows)))
+            return self.run_group(kind,'重试此文件 · '+('功能架构' if kind=='design' else '学习路线'),groups)
+
+        design=[(f['line'],f['end']) for f in failed if f['stage']=='design']
+        course=[(f['line'],f['end']) for f in failed if f['stage']=='course']
+        if design:
+            existing=self.modules
+            recover('design',design)
+            self.modules=existing+self.modules
+            resolve_calls(self.modules,self.scan,self.valid)
+            if not any(f['path']==path for f in self.failures):
+                # The initial course skipped this file until its design was verified.
+                course=[(file['rows'][0][0],file['rows'][-1][0])]
+        learned=recover('course',course) if course else []
+        self.chapters.extend(chapter for result in learned for chapter in result['chapters'])
+        return self.plan(previous if had_chapters else learned[0] if learned else {})
+
+    def plan(self,lesson):
         self.verify()
         chapters = self.chapters
         for a,b in zip(chapters,chapters[1:]):
             a['steps'][-1]['transition'] = '下一章：'+b['title']+'。'+b['goal']
-        self.progress('校验源码与学习步骤',1,1,'')
+        if chapters:
+            chapters[-1]['steps'][-1]['transition']='对照源码复述输入、关键判断和最终结果。'
+        self.progress('校验源码与学习步骤',1,1)
         return dict(engine=ENGINE,architecture=self.modules,overview=self.summary,
-                    summary=combined['summary'],goal=combined['goal'],fingerprints=self.fingerprints,
-                    chapters=chapters,files=len(self.valid))
+                    summary=lesson.get('summary','尚无已核验的学习路线'),goal=lesson.get('goal',''),
+                    fingerprints=self.fingerprints,chapters=chapters,
+                    files=len(self.valid)-len({f['path'] for f in self.failures}))

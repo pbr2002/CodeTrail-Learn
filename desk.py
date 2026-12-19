@@ -319,10 +319,37 @@ def local_sources(root,q,cache=None):
         scope=scope,only=only,listed=len(path_list),candidateCount=len(candidates),included=len(files),
         excluded=exclusions,protected=protected,unreadable=unreadable,indexedBytes=size,
         offset=start,end=next_offset,more=next_offset<len(candidates),scanLimited=limited,folders=folders[:160],
-        truncatedFolders=len(folders)>160,hits=hits,oversize=0 if only else stats['oversize']))
+        truncatedFolders=len(folders)>160,hits=hits,oversize=0 if only else stats['oversize'],
+        pythonNames=sorted({part for n in all_code if Path(n).suffix.lower()=='.py'
+                            for part in Path(n).with_suffix('').parts})))
     if cache is not None:
         result['atlas']=atlas.graph(cache,project_id(root),files,result['coverage'])
     return result
+
+
+def explicit_project_scope(question, paths):
+    # Resolve clearly exclusive file/directory requests without guessing ambiguous paths.
+    clean=question.replace('\\','/')
+    start=re.search(r'(?i)(?:只(?:改|修改|编辑|调整|动|更新)|仅(?:限(?:于)?|修改|编辑|调整|更新)|只(?:能|允许)修改|只对|范围(?:限定|限制|限)(?:在|为)?|only\b|limit(?:\s+changes)?\s+to\b)',clean)
+    if not start:return None
+    tail=re.split(r'[。；;\n]|(?:[,，]\s*)?(?:不要|别改|但不要|do not|without|\bnot\b)',clean[start.end():],maxsplit=1,flags=re.I)[0]
+    names=set()
+    def mentioned(name):
+        return re.search(r'(?i)(?<![A-Za-z0-9_./-])(?:\./)?'+re.escape(name)+r'(?![A-Za-z0-9_./-])',tail) is not None
+    for path in paths:
+        if mentioned(path):names.add(path)
+    folders={str(p) for name in paths for p in Path(name).parents if str(p)!='.'}
+    for folder in folders:
+        if mentioned(folder+'/') or re.search(r'(?i)(?:目录|folder\s+|directory\s+)\x60?'+re.escape(folder)+r'(?![A-Za-z0-9_./-])',tail) or re.search(re.escape(folder)+r'\s*(?:目录|文件夹)',tail):
+            names.update(n for n in paths if n.startswith(folder+'/'))
+    for base in {Path(n).name for n in paths}:
+        if '.' not in base or not mentioned(base):continue
+        matching={n for n in paths if Path(n).name==base}
+        if len(matching)>1:raise ValueError('限定的文件名不唯一，请在提示词写项目内相对路径。')
+        names.update(matching)
+    if not names and re.search(r'(?:[\w./-]+[\w]\.(?:py|jsx?|tsx?|kt|kts|java|mjs|cjs|swift|go|rs|cpp|c|json|ya?ml|html?|css|md|toml|sql)\b|(?:^|[\s（(])(?:\.\./|/)\S+)',tail,re.I):
+        raise ValueError('提示词限定的文件不在当前项目中，请核对项目内相对路径。')
+    return names or None
 
 
 def project_proposal(root,q):
@@ -338,6 +365,9 @@ def project_proposal(root,q):
     if not isinstance(exclude,list) or not all(isinstance(x,str) for x in exclude):
         raise ValueError('排除文件列表无效。')
     excluded=set(exclude)
+    automatic=q['action']=='project_propose_auto'
+    if automatic and q.get('workspace')!=project_id(root):
+        raise ValueError('项目已切换，请从当前项目重新发送修改需求。')
     focus=q.get('focus','')
     if not isinstance(focus,str): raise ValueError('文件路径无效。')
     terms=set(re.findall(r'[a-z][a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}',question.lower()))
@@ -350,12 +380,17 @@ def project_proposal(root,q):
         stem=Path(lo).stem
         return 120*(name==focus)+50*(lo in question.lower() or (len(stem)>2 and stem in question.lower()))+sum(7 for t in terms if t in lo)+sum(3 for t in zh if t in lo)
     priorities={'entry':4,'source':3,'test':2,'config':1,'doc':0,'other':0}
-    paths=[n for n in scan(root) if n not in excluded and not BLOCKED_NAME.search(n)]
+    inventory=scan(root)
+    scope=explicit_project_scope(question,inventory) if automatic else None
+    paths=[n for n in inventory if n not in excluded and not BLOCKED_NAME.search(n) and (scope is None or n in scope)]
+    if scope is not None and scope&excluded:
+        raise ValueError('限定范围内有未保存草稿，请先处理这些文件。')
+    max_file,max_total,max_files=(100000,160000,12) if automatic else (18000,36000,8)
     paths.sort(key=lambda n:(-pathscore(n),-priorities[project_kind(n)],n.count('/'),n.lower()))
     candidates=[]
     for name in paths[:180]:
         try:
-            if (root/name).stat().st_size>18000:
+            if (root/name).stat().st_size>max_file:
                 continue
             row=read(root,name)
         except (ValueError,OSError):
@@ -371,22 +406,33 @@ def project_proposal(root,q):
     size=0
     for _,item in candidates:
         n=len(item['text'].encode())
-        if size+n<=36000:
+        if size+n<=max_total:
             chosen[item['name']]=item
             size+=n
-        if len(chosen)>=8:
+        if len(chosen)>=max_files:
             break
     if not chosen:
-        raise ValueError('没有找到可发送的候选源码。请保存未保存的编辑，或选中一小段代码再试。')
+        raise ValueError('没有找到可发送的候选源码。请核对限定范围或保存未保存的编辑。')
     if q['action']=='candidates':
         return dict(files=list(chosen.values()),workspace=project_id(root))
-    selected=q.get('selected')
-    if not isinstance(selected,dict) or not selected or q.get('workspace')!=project_id(root):
-        raise ValueError('请先确认要发送的项目和源码。')
-    if any(name not in chosen or chosen[name]['sha']!=sha for name,sha in selected.items()):
-        raise ValueError('候选文件已变化，请重新查看并确认发送范围。')
-    chosen={name:chosen[name] for name in selected}
+    if not automatic:
+        selected=q.get('selected')
+        if not isinstance(selected,dict) or not selected or q.get('workspace')!=project_id(root):
+            raise ValueError('请先确认要发送的项目和源码。')
+        if any(name not in chosen or chosen[name]['sha']!=sha for name,sha in selected.items()):
+            raise ValueError('候选文件已变化，请重新查看并确认发送范围。')
+        chosen={name:chosen[name] for name in selected}
     payload={'question':question,'files':[{'name':n,'text':v['text']} for n,v in chosen.items()]}
+    if automatic:
+        payload['scope_note']='从项目根目录自动筛选的完整候选。当前文件和选区（如有）仅作上下文，不能限制用户的修改范围。严格遵守用户明确指定的范围。'
+        payload['scope_kind']='用户明确限定' if scope is not None else '项目'
+        if focus in chosen:payload['focused_file']=focus
+        context=q.get('context')
+        if isinstance(context,dict):
+            source=chosen.get(context.get('name','')) if isinstance(context.get('name'),str) else None
+            snippet=context.get('snippet')
+            if source and isinstance(snippet,str) and 0<len(snippet)<=2000 and not SENSITIVE.search(snippet) and snippet in source['text']:
+                payload['optional_reference']={'name':source['name'],'snippet':snippet}
     if q['action']=='project_ask':
         return coach.validate_answer(coach.invoke(coach.PROMPT,payload,coach.SCHEMA,model,effort))
     result=coach.invoke(PROJECT_PROMPT,payload,PROJECT_SCHEMA,model,effort)
@@ -408,7 +454,7 @@ def project_proposal(root,q):
             raise ValueError('建议包含不支持的内容或疑似凭据，未进行修改。')
         if revised!=source['text']:
             edits.append({'source':source,'revised':revised,'notes':notes})
-    return {'answer':result['answer'][:4000],'files':list(chosen),'edits':edits}
+    return {'answer':result['answer'][:4000],'files':list(chosen),'edits':edits,'restricted':scope is not None}
 
 
 def disconnected_marker():
@@ -455,9 +501,44 @@ def preferences(q):
         return {'models':entries,'auto_efforts':coach.auto_efforts(entries),'saved':saved}
 
 
+
+def map_files_preference(q):
+    with connect() as db:
+        if q['action']=='set_map_files':
+            if not isinstance(q.get('visible'),bool):raise ValueError('文件栏选项无效。')
+            db.execute("INSERT OR REPLACE INTO preferences VALUES ('map_files_v1',?)",('show' if q['visible'] else 'hide',))
+        row=db.execute("SELECT value FROM preferences WHERE key='map_files_v1'").fetchone()
+        return {'visible':row['value']=='show' if row else True}
+
+
+def map_pane_preferences(q):
+    allowed={'files','graph','source','codex'}
+    with connect() as db:
+        if q['action']=='set_map_panes':
+            value=q.get('collapsed')
+            if not isinstance(value,list) or not all(isinstance(k,str) and k in allowed for k in value):
+                raise ValueError('栏位设置无效。')
+            collapsed=set(value)
+            if {'graph','source','codex'}<=collapsed:
+                raise ValueError('至少需要保留一个主视图。')
+            db.execute("INSERT OR REPLACE INTO preferences VALUES ('map_panes_v1',?)",(json.dumps(sorted(collapsed)),))
+            db.execute("INSERT OR REPLACE INTO preferences VALUES ('map_files_v1',?)",('hide' if 'files' in collapsed else 'show',))
+        row=db.execute("SELECT value FROM preferences WHERE key='map_panes_v1'").fetchone()
+        if row:
+            try:collapsed=set(json.loads(row['value'])) & allowed
+            except (ValueError,TypeError):collapsed=set()
+        else:
+            old=db.execute("SELECT value FROM preferences WHERE key='map_files_v1'").fetchone()
+            collapsed={'files'} if old and old['value']=='hide' else set()
+        if {'graph','source','codex'}<=collapsed:collapsed.discard('graph')
+        return {'collapsed':sorted(collapsed)}
+
+
 def run(q):
     a=q['action']
     if a in ('models','set_model_preferences'):return preferences(q)
+    if a in ('get_map_files','set_map_files'):return map_files_preference(q)
+    if a in ('get_map_panes','set_map_panes'):return map_pane_preferences(q)
     if a=='switch_account':
         if disconnected_marker().exists():
             raise ValueError('请先重新连接 Codex。')
@@ -468,7 +549,7 @@ def run(q):
         return codex_account.read_status()
     if a in ('account','login','disconnect'):
         return account(a)
-    if a in ('ask','propose','project_propose','project_ask') and disconnected_marker().exists():
+    if a in ('ask','propose','project_propose','project_propose_auto','project_ask') and disconnected_marker().exists():
         raise ValueError('Learn Code 已断开 Codex。请先从右上角重新连接。')
     db=connect()
     if a=='attempt':
@@ -493,8 +574,62 @@ def run(q):
     if not q.get('root'):raise ValueError('请先打开项目。')
     root=Path(q['root']).resolve(strict=True)
     if a=='scan':
-        return {'name':root.name,'files':scan(root),'workspace':project_id(root)}
+        result={'name':root.name,'files':scan(root),'workspace':project_id(root)}
+        # The native chooser must not switch roots until the initial read succeeds.
+        if result['files'] and q.get('opening'):
+            with atlas.connect(HOME) as cache:
+                result['sources']=local_sources(root,q,cache)
+            result['projectMap']=project_map(root)
+        return result
     if a=='project_map':return project_map(root,q)
+    if a=='function_impact':
+        from function_impact import Impact
+        name,line=q.get('name'),q.get('line')
+        suffix=Path(name).suffix.lower() if isinstance(name,str) else ''
+        script_suffixes=('.js','.mjs','.cjs','.ts','.tsx')
+        es=suffix in script_suffixes
+        declaration=lambda p: p.lower().endswith('.d.ts')
+        if (not es and suffix!='.py') or declaration(name) or BLOCKED_NAME.search(name) or type(line) is not int or line<1:
+            raise ValueError('请选择 Python、JavaScript 或 TypeScript/TSX 源码函数中的一行。')
+        selected=read(root,name)
+        if selected['sha']!=q.get('sha'):
+            raise ValueError('源码已变化，请重新扫描后再查看影响。')
+        if SENSITIVE.search(selected['text']):raise ValueError('未分析此文件：疑含敏感信息。')
+        paths=scan(root)
+        suffixes=script_suffixes if es else ('.py',)
+        candidates=[p for p in paths if p!=name and p.lower().endswith(suffixes)
+                    and not declaration(p) and not BLOCKED_NAME.search(p)]
+        if es:
+            # Keep JS coverage at least as strong for a JS selection under the existing limits.
+            candidates.sort(key=lambda p:p.lower().endswith(('.ts','.tsx')) != (suffix in ('.ts','.tsx')))
+        rows=[dict(path=name,text=selected['text'],sha=selected['sha'])] if es else [dict(path=name,**selected)]
+        size=len(selected['text'].encode())
+        for p in candidates[:119]:
+            try:row=read(root,p)
+            except (ValueError,OSError):continue
+            if SENSITIVE.search(row['text']):continue
+            length=len(row['text'].encode())
+            if size+length>4_000_000:break
+            rows.append(dict(path=p,text=row['text'],sha=row['sha']) if es else dict(path=p,**row))
+            size+=length
+        coverage=dict(candidateCount=len(candidates)+1,scanLimited=len(paths)>=2500)
+        # WKWebView parses this snapshot with a bundled grammar. No execution,
+        # external package lookup or model calls. Paths alone detect shadowing
+        # even when the matching file was omitted by the coverage limit.
+        if es:return dict(language='TypeScript' if suffix in ('.ts','.tsx') else 'JavaScript',
+                          rows=rows,paths=[name,*candidates],**coverage)
+        report=Impact(rows).report(name,line)
+        report.update(coverage)
+        return report
+    if a=='reindex_python':
+        name=q.get('name')
+        if not isinstance(name,str) or not name.lower().endswith('.py') or BLOCKED_NAME.search(name):
+            raise ValueError('请选择项目内可读取的 Python 源码。')
+        row=read(root,name)
+        if SENSITIVE.search(row['text']):raise ValueError('未索引此文件：疑含敏感信息。')
+        item=dict(path=name,text=row['text'],sha=row['sha'],kind=project_kind(name,row['text']))
+        with atlas.connect(HOME) as cache:atlas.index(cache,item,refresh=True)
+        return item
     if a=='sources' and not q.get('complete'):return local_sources(root,q)
     if a in ('sources','map_position','map_preview','map_enhance'):
         if a=='map_enhance' and disconnected_marker().exists():
@@ -506,11 +641,13 @@ def run(q):
             def progress(state):
                 if __name__=='__main__' and q.get('stream'):
                     print(json.dumps({'progress':state},ensure_ascii=False),flush=True)
-            return atlas.action(cache,project_id(root),q,collect,invoke,BLOCKED_NAME,progress)
+            result=atlas.action(cache,project_id(root),q,collect,invoke,BLOCKED_NAME,progress)
+            if a=='map_preview':result['models']=coach.models()
+            return result
     if a=='check_preview':
         checked(root,q)
         return local_checks.run(root,q,read,project_kind,BLOCKED_NAME,SENSITIVE)
-    if a in ('candidates','project_ask','project_propose'):return project_proposal(root,q)
+    if a in ('candidates','project_ask','project_propose','project_propose_auto'):return project_proposal(root,q)
     if a=='read':return read(root,q['name'])
     if a in ('preview','apply'):return change(db,root,q)
     raise ValueError('不支持的操作。')

@@ -1,6 +1,6 @@
 // Teaching material stays separate from the graph. All locations are relative
 // to the indexed snapshot, never executable requests from the model.
-function readingCourse({main,byPath,groups,entries,deps,plan,limited}){
+function readingCourse({main,byPath,groups,entries,deps,plan,limited,workflow=[],snapshot=null}){
   const chapters=[],seen=new Set(),covered=new Set()
   const fileName=s=>s.split('/').at(-1)
   const stepKey=(f,line)=>JSON.stringify([f.path,line,f.sha])
@@ -8,16 +8,19 @@ function readingCourse({main,byPath,groups,entries,deps,plan,limited}){
     const unique=[]
     for(const row of rows){
       const f=byPath.get(row.file)
-      if(!f||!f.lines[row.line-1]?.trim())continue
-      const key=stepKey(f,row.line)
+      const sha=ai&&snapshot?snapshot.get(row.file):null
+      const old=!!sha&&sha!==f?.sha
+      if(!old&&!f?.lines[row.line-1]?.trim())continue
+      const key=old?stepKey({path:row.file,sha},row.line):stepKey(f,row.line)
       if(seen.has(key))continue
-      seen.add(key);covered.add(f.path)
-      const point=f.meta.points.find(p=>p.line===row.line)
+      seen.add(key);covered.add(row.file)
+      const point=old?null:f.meta.points.find(p=>p.line===row.line)
       unique.push({...row,key,type:row.type||point?.type||'处理',end:row.end||point?.end||row.line,ai})
     }
     if(unique.length)chapters.push({title,goal,steps:unique,ai})
   }
   if(plan){
+    if(workflow.length)chapter('从界面操作开始','先沿可核实的界面回调阅读，再看项目讲解。是否运行到后续代码取决于操作和分支。',workflow)
     for(const part of plan.chapters){
       chapter(part.title,part.goal,part.steps.map(s=>({...s,file:s.path,help:s.explain,
         quiz:{question:s.question,yes:s.answer,no:s.distractor,hint:s.hint,reason:s.reason}})),true)
@@ -97,12 +100,13 @@ function readingCourse({main,byPath,groups,entries,deps,plan,limited}){
   const name=fileName(first.file)
   const purpose=example?'用输入的词查字典，命中时显示解释，未命中时给出提示。':
     main.some(s=>s.type==='调用')?'从 '+name+' 的调用出发，跟踪参数传到哪里、结果如何返回。':
-    '从 '+name+' 的「'+first.title+'」入手，观察'+(byPath.get(first.file).meta.topic||'核心代码')+'的处理过程。'
-  const summary=plan?.summary||(!entries.length?'未识别到明确入口。':'')+purpose+
-    (areas.length?'接着'+areas.slice(0,3).join('、')+'。':'')
-  const guide=lessonGuide(chapters[0].steps,byPath)
-  if(plan){
-    const target=chapters[0].steps.at(-1)
+    '从 '+name+' 的「'+first.title+'」入手，观察'+(byPath.get(first.file)?.meta.topic||'核心代码')+'的处理过程。'
+  const summary=(workflow.length?'界面路线来自本机可核实的回调与调用位置。':'')+(plan?.summary||(!entries.length?'未识别到明确入口。':'')+purpose+
+    (areas.length?'接着'+areas.slice(0,3).join('、')+'。':''))
+  const guide=snapshot?{focus:first,task:first.quiz?.question||'回顾上次讲解。',answer:first.quiz?.reason||first.help}:
+    lessonGuide(chapters[0].steps,byPath)
+  const target=chapters.find(c=>c.ai)?.steps.at(-1)
+  if(target?.quiz){
     Object.assign(guide,{task:target.quiz.question,answer:target.quiz.reason,focus:target})
   }
   for(const [i,s] of steps.entries()){
@@ -110,7 +114,11 @@ function readingCourse({main,byPath,groups,entries,deps,plan,limited}){
     const f=byPath.get(s.file)
     const move=before&&before.file!==s.file
     const compare=move&&s.extra&&!s.linked
-    if(!s.ai){
+    if(s.workflow){
+      s.why=chapters[0].goal
+      s.explain=s.help
+      s.transition=next?.workflow?'接着看「'+next.title+'」对应的代码。':'接着阅读 Codex 的项目讲解。'
+    }else if(!s.ai){
       const info=teachLocation(s,f)
       s.why=info.why||(compare?'换一个独立例子。对比「'+before.title+'」和「'+s.title+'」怎样处理数据。':
         move&&s.linked?'入口依赖了这个模块。找出它向其他代码提供的功能。':

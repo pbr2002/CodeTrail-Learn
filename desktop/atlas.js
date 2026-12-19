@@ -5,10 +5,14 @@ function mapKnowledge(data,symbols,entries,indexedJS){
   const valid=files.filter(f=>!f.parseFailed),parents=new Map(valid.map(f=>[f.path,f.path]))
   const find=p=>{while(parents.get(p)!==p)p=parents.get(p);return p}
   const union=(a,b)=>{if(parents.has(a)&&parents.has(b))parents.set(find(a),find(b))}
-  const counts={resolved:0,unknown:0,classes:0,partial:0,failed:files.length-valid.length,opaque:0,missed:0,events:0}
+  const counts={resolved:0,external:0,builtin:0,unknown:0,classes:0,partial:0,
+    failed:files.length-valid.length,opaque:0,missed:0,events:0}
+  const cover=data.coverage,localPythonNames=new Set(cover.pythonNames||[])
+  const canClassifyExternal=!!cover.pythonNames&&!cover.scope&&!cover.only&&!cover.offset&&!cover.more&&!cover.scanLimited
   const point=(f,line,title,type,end)=>({file:f.path,line,title,type,end:end||line})
   const byName=new Map()
   for(const d of symbols){
+    if(files[d.f].parseFailed)continue
     if(!byName.has(d.name))byName.set(d.name,[])
     byName.get(d.name).push(d)
   }
@@ -17,7 +21,6 @@ function mapKnowledge(data,symbols,entries,indexedJS){
     for(const p of deps)union(f.path,p)
     const parsed=indexedJS(f)
     if(parsed)m.parser='Acorn'
-    else if(m.lang==='JavaScript')counts.failed++
     if(m.parser==='词法')counts.partial++
     langs.add(m.lang+' · '+m.parser)
     counts.classes+=m.classes.length
@@ -35,7 +38,13 @@ function mapKnowledge(data,symbols,entries,indexedJS){
       counts.missed+=Math.max(0,m.points.filter(p=>p.type==='条件').length-n)
     }
     for(const c of m.calls){
-      const binding=c.name.split('.')[0],imp=m.imports.find(i=>i.name===binding)
+      if(c.builtin){counts.builtin++;continue}
+      const binding=c.name.split('.')[0],imports=m.imports.filter(i=>i.name===binding)
+      const imp=imports.length===1&&!m.rebound?.includes(binding)?imports[0]:null
+      const root=imp?.module.split('.')[0]
+      if(canClassifyExternal&&m.lang==='Python'&&m.parser==='AST'&&root&&!imp.level&&!localPythonNames.has(root)){
+        counts.external++;continue
+      }
       const name=imp?.member||c.name.split('.').at(-1)
       const candidates=(byName.get(name)||[]).filter(d=>files[d.f]===f||deps.includes(files[d.f].path))
       if(candidates.length===1)counts.resolved++
@@ -58,12 +67,15 @@ function mapKnowledge(data,symbols,entries,indexedJS){
     components>1?components+' 个未通过已识别导入关联的文件组。独立脚本可分别阅读。':''
   ].filter(Boolean)
   const report=[
-    valid.length+' 份可索引源码 · '+entries.length+' 个候选入口 · '+symbols.length+' 个函数 · '+counts.classes+' 个类 · '+counts.events+' 处事件',
+    valid.length+' 份可索引源码 · '+entries.length+' 个候选入口 · '+[...byName.values()].reduce((n,v)=>n+v.length,0)+' 个函数 · '+counts.classes+' 个类 · '+counts.events+' 处事件',
     at('条件')+' 个条件 · '+at('循环')+' 处循环 · '+at('异常')+' 处异常处理或抛出 · '+at('异步')+' 处异步语法',
-    '调用位置中 '+counts.resolved+' 处匹配到唯一的本地或导入候选，'+counts.unknown+' 处未定位或属于外部库。动态分派需核实。',
+    '调用线索：'+counts.resolved+' 处唯一的本地候选 · '+counts.external+' 处指向外部导入 · '+
+      counts.builtin+' 处 Python 内置 · '+counts.unknown+' 处未定位。',
+    '外部导入是当前项目源码中未找到对应模块的静态绑定，不代表依赖已安装。未定位也包含动态调用、无法核实的对象方法及不完整索引。',
+    atlas.singleFileRefresh?'单文件已重新索引，跨文件依赖仍以之前的全项目扫描为准。':'',
     [...langs].join('、'),...issues,
     '本次复用 '+data.coverage.hits+' 份索引，'+(atlas.cached?'复用了依赖图。':'已更新依赖图。')
-  ]
+  ].filter(Boolean)
   const index=search.slice()
   function setModules(modules){
     groups.clear()
@@ -71,7 +83,7 @@ function mapKnowledge(data,symbols,entries,indexedJS){
     for(const m of modules){
       if(!groups.has(m.title))groups.set(m.title,[])
       for(const n of m.nodes){
-        const leaf={...n,file:n.path,end:n.line,type:m.title}
+        const leaf={...n,file:n.path,end:n.line,type:m.title,savedNode:!!atlas.snapshot}
         groups.get(m.title).push(leaf)
         search.push(leaf)
       }
@@ -79,5 +91,5 @@ function mapKnowledge(data,symbols,entries,indexedJS){
     search.push(...index)
   }
   setModules(atlas.plan?.architecture||atlas.partial||[])
-  return {groups,streams,search,multiple,report,setModules}
+  return {groups,streams,search,multiple,report,setModules,indexed:valid.length,counts}
 }

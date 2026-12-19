@@ -16,12 +16,13 @@ function beginChange(){
       const disk=await api('read',{name})
       const tab=openFiles.get(name)
       if(tab&&tab.draft!==tab.saved.text)throw Error('该文件有未保存的编辑，请先处理草稿。')
-      const start=()=>{
+      const start=async()=>{
         openFiles.set(name,{saved:disk,draft:disk.text})
         if(file?.name===name)file=disk
         recordFocus=name
         if(new TextEncoder().encode(disk.text).length>18000){
-          showRecordEditor(disk)
+          await mapOpenSource(disk.name)
+          recordFocus=disk.name
           notice('文件较大，请先选中需要修改的代码。')
         }
         setMode('propose')
@@ -29,8 +30,8 @@ function beginChange(){
         $('prompt').focus()
       }
       if(!detail.workspace||detail.resultSha!==disk.sha){
-        modal('核对当前文件','<p>旧记录缺少版本信息，或文件后来有改动。将使用磁盘上的最新内容，原记录保留。</p><b>'+esc(project.name+'/'+name)+'</b><pre class="sourcePeek">'+esc(disk.text)+'</pre>',start,'使用当前版本')
-      }else start()
+        modal('核对当前文件','<p>旧记录缺少版本信息，或文件后来有改动。将使用磁盘上的最新内容，原记录保留。</p><b>'+esc(project.name+'/'+name)+'</b><pre class="sourcePeek">'+esc(disk.text)+'</pre>',()=>task(start),'使用当前版本')
+      }else await start()
       return
     }
     if(historyList&&page!=='history')await historyPage()
@@ -225,9 +226,9 @@ async function renderImpact(q,items){
     try{
       const result=await api('check_preview',{name:q.name,sha:q.sha,text:q.text,sources,approved:true})
       $('checkResult').innerHTML='<b>'+(result.ok?'通过':'未通过')+' · '+esc(result.summary)+'</b><pre class="sourcePeek">'+esc(result.output)+'</pre>'
-      $('chat').innerHTML='<h3>预览检查</h3><p>'+esc(result.summary)+'</p><p>只有应用后才会写入当前文件。</p>'
+      if(page!=='map')$('chat').innerHTML='<h3>预览检查</h3><p>'+esc(result.summary)+'</p><p>只有应用后才会写入当前文件。</p>'
       pending.failed=!result.ok
-      $('accept').textContent=result.ok?'应用修改并学习':'检查未通过 · 仍要应用'
+      $('accept').textContent=result.ok?(page==='map'?'确认保存':'应用修改并学习'):(page==='map'?'检查未通过 · 仍要保存':'检查未通过 · 仍要应用')
     }catch(e){$('checkResult').textContent='没有完成验证。'+e.message;runForProject=false}
     finally{$('accept').disabled=false}
   }

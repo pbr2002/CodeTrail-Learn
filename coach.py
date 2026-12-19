@@ -123,15 +123,20 @@ _workers_lock = threading.Lock()
 _stopping = False
 
 
+def _stop_group(proc):
+    # A launcher may already have exited while its child is still running.
+    try:
+        os.killpg(proc.pid,signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def stop_map_workers():
     global _stopping
     with _workers_lock:
         _stopping = True
         for process in _workers:
-            try:
-                os.killpg(process.pid,signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            _stop_group(process)
 
 
 def reset_map_workers():
@@ -152,13 +157,9 @@ def run_map_command(cmd, *, input=None, timeout, **options):
         with proc:
             try:
                 stdout,stderr=proc.communicate(input,timeout=timeout)
-            except BaseException:
-                try:
-                    os.killpg(proc.pid,signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            finally:
+                _stop_group(proc)
                 proc.wait()
-                raise
             return subprocess.CompletedProcess(cmd,proc.returncode,stdout,stderr)
     finally:
         with _workers_lock:

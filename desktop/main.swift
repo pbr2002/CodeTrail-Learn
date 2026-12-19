@@ -53,6 +53,7 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
     // Closing the last window also asks AppKit to terminate. Confirm only once.
     private var closing = false
+    private var confirmingExit = false
     func windowShouldClose(_ sender:NSWindow)->Bool {
         return confirmExit()
     }
@@ -60,7 +61,10 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         return confirmExit() ? .terminateNow : .terminateCancel
     }
     private func confirmExit()->Bool {
-        if closing {return true}
+        if closing {return mapProcess == nil}
+        if confirmingExit {return false}
+        confirmingExit=true
+        defer {confirmingExit=false}
         if busy && loginProcess == nil && mapProcess == nil {
             NSSound.beep()
             return false
@@ -83,7 +87,9 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         closing=true
         cancelMap()
         cancelLogin()
-        return true
+        // Keep the event loop alive while Python stops and reaps its workers.
+        // The bridge completion re-enters terminate without prompting again.
+        return mapProcess == nil
     }
     private func cancelMap() {
         guard !mapCancelRequested, let p=mapProcess, p.isRunning else {return}
@@ -115,7 +121,8 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             cancelMap()
             replyHandler("{\"data\":{}}",nil);return
         }
-        guard !busy else {replyHandler(nil,"请等上一步完成。");return}
+        guard !busy && !closing else {replyHandler(nil,"请等上一步完成。");return}
+        let candidate:URL?
         if action=="choose" {
             let chooser=NSOpenPanel()
             chooser.canChooseDirectories=true
@@ -125,11 +132,11 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             guard chooser.runModal() == .OK, let chosen=chooser.url else {
                 replyHandler("{\"data\":null}",nil);return
             }
-            folder=chosen.resolvingSymlinksInPath()
+            candidate=chosen.resolvingSymlinksInPath()
             item["action"]="scan"
-        }
+        } else {candidate=nil}
         // Only the native chooser can grant access to the workspace.
-        item["root"]=folder?.path ?? ""
+        item["root"]=(candidate ?? folder)?.path ?? ""
         guard let input=try? JSONSerialization.data(withJSONObject:item), input.count<4_000_000,
               let script=Bundle.main.url(forResource:"desk",withExtension:"py") else {
             replyHandler(nil,"内容过大或组件缺失。");return
@@ -139,6 +146,8 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         task.arguments=["-E","-s","-B",script.path]
         task.currentDirectoryURL=script.deletingLastPathComponent()
         task.standardInput=source
+        // Immediate cancellation can close the read end during the first write.
+        _ = fcntl(source.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)
         task.standardOutput=output
         task.standardError=FileHandle.nullDevice
         do {try task.run()}
@@ -178,16 +187,35 @@ final class Workspace: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 task.waitUntilExit()
                 if task.terminationStatus != 0 {result=nil}
                 else if !data.isEmpty {result=String(data:data,encoding:.utf8)}
-            } catch {}
+            } catch {
+                try? source.fileHandleForWriting.close()
+                if task.isRunning {task.terminate()}
+                task.waitUntilExit()
+                result=nil
+            }
             let reply=result
+            // Keep the old native root on a failed scan, just like the page.
+            let opened:URL?
+            if let candidate=candidate, let raw=reply?.data(using:.utf8),
+               let envelope=try? JSONSerialization.jsonObject(with:raw) as? [String:Any],
+               let project=envelope["data"] as? [String:Any],
+               let files=project["files"] as? [String], !files.isEmpty {
+                opened=candidate
+            } else {opened=nil}
             DispatchQueue.main.async {
                 self.busy=false
+                if let opened=opened {self.folder=opened}
                 self.loginProcess=nil
                 let cancelled=action=="map_enhance" && self.mapCancelRequested
                 self.mapProcess=nil
                 self.mapCancelRequested=false
-                if let text=reply {replyHandler(text,nil)}
+                if self.closing {
+                    replyHandler("{\"data\":{\"cancelled\":true}}",nil)
+                    NSApp.terminate(nil)
+                }
+                else if let text=reply {replyHandler(text,nil)}
                 else if cancelled {replyHandler("{\"data\":{\"cancelled\":true}}",nil)}
+                else if action=="map_enhance" {replyHandler(nil,"本机分析意外中断，请重新确认范围后继续。")}
                 else {replyHandler(nil,"无法启动本地助手。请确认已安装 Apple 命令行工具。")}
             }
         }

@@ -59,7 +59,6 @@ main{flex:1;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:c
 .composer:focus-within{border-color:#727272}
 .composer textarea{border:0;resize:none;outline:none;display:block;width:100%;height:91px;margin:7px 0}
 .promptHeader{display:flex;align-items:center;gap:6px;height:21px}
-#takeHint{margin-left:auto;flex:none;color:#606060;font-size:11px;line-height:17px;padding:0 5px;border:1px solid #ddd;border-radius:5px}
 #prompt.hasHint::placeholder{color:#747474;opacity:1}
 #context{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .notice{display:block;text-align:center;margin-top:10px;font-size:11px}
@@ -153,8 +152,8 @@ aside,#assistant{position:relative}
 .fileTabOpen span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fileTabClose{padding:4px 5px;margin-right:4px;min-width:20px;font-size:15px}
 
-header nav button.picked{background:#272727;color:white}
-header nav button.picked:hover{background:#383838}
+header nav button.picked{background:#ebebed;color:#1b1b1e}
+header nav button.picked:hover{background:#e3e3e6}
 
 #accountSheet{width:min(410px,80vw)}
 .accountEmail{overflow-wrap:anywhere;font-weight:650;font-size:15px}
@@ -275,3 +274,14 @@ header nav button.picked:hover{background:#383838}
 .mapBranch{margin:7px 0 0 12px;color:#242424}
 .mapFile{display:block;margin:3px 0 3px 17px;text-align:left;max-width:calc(100% - 17px);overflow-wrap:anywhere}
 @media(max-width:900px){header{padding-inline:12px;gap:10px}header nav button{padding-inline:8px;white-space:nowrap}.logo{width:auto;white-space:nowrap}}
+
+/* Match the quiet map chrome without reducing source or chat text size. */
+#desk:has(#mapPair) #assistant{background:#fcfcfd;border-left-color:#e4e4e7}
+#desk:has(#mapPair) #assistant>.section{padding-inline:14px;border-bottom-color:#ededee}
+#desk:has(#mapPair) #account{background:#f0f0f2;border-radius:6px}
+#desk:has(#mapPair) #chat{padding:15px 14px}
+#desk:has(#mapPair) .askArea{padding:8px 12px 10px}
+#desk:has(#mapPair) .composer{padding:9px;border-radius:10px;box-shadow:none}
+#desk:has(#mapPair) .composer textarea{height:clamp(52px,9vh,80px)}
+
+.promptHeader:has(#context[hidden]):has(#clearMapSelection[hidden]){display:none}

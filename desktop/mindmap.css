@@ -1,18 +1,46 @@
 #graph{display:flex;flex-direction:column;min-height:0;flex:1;background:#fff;container-type:inline-size}
-#mapPair.wideMap{position:fixed;inset:0 var(--codex-width,clamp(285px,26vw,388px)) 0 0;z-index:15}
-#desk.readingPair #mapPair.wideMap{right:0}
-@media(max-width:1080px){#mapPair.wideMap{right:var(--codex-width,265px)}}
-.mapBar,.mapViews,.mapSub,#mapName,.mapZoom,.mapFuncs{display:flex;align-items:center;gap:5px}
-.mapBar{padding:12px 16px 6px}
-.mapViews{background:#f2f3f5;border-radius:9px;padding:3px;gap:2px}
-.mapViews button{padding:6px 12px;color:#5c626d;font-size:13px}
-.mapViews [aria-pressed=true]{background:#fff;color:#171920;box-shadow:0 1px 4px #1112;font-weight:650}
-.mapBar>button{padding:6px}
-.mapSub{justify-content:space-between;padding:9px 18px 13px;min-width:0}
+/* Keep the same four useful places whether a pane is open or a slim rail. */
+#desk.mapPaneLayout{--map-files-track:28px;--map-workspace-track:minmax(0,1fr);--map-codex-track-resolved:0px;
+  --map-space-width:calc(100vw - var(--map-files-track));
+  --map-codex-track:clamp(225px,var(--codex-width,clamp(255px,22vw,330px)),calc(var(--map-space-width) - 655px));
+  grid-template-columns:var(--map-files-track) var(--map-workspace-track) var(--map-codex-track-resolved)}
+#desk.mapDual #codexResize{display:none}
+#mapPair.graphCollapsed #mapStudy{flex:1}
+.mapPaneRail{display:flex;flex:0 0 28px;align-items:flex-start;justify-content:center;
+  width:28px;min-width:28px;min-height:0;padding-top:9px;background:#f4f4f6;border-right:1px solid #e1e1e6}
+#rail-codex{border-left:1px solid #e1e1e6;border-right:0}
+.mapPaneControl{display:inline-grid;place-items:center;flex:0 0 26px;width:26px;
+  min-width:26px;height:27px;padding:0!important;color:#62636a;border-radius:6px}
+.mapPaneControl:hover{color:#282831;background:#ededf1}
+.mapPaneControl:focus-visible{outline:2px solid #7049a8;outline-offset:-2px}
+.mapPaneRail .mapPaneControl{width:24px;min-width:24px;height:27px}
+#mapFilesPane>.section:first-child b{flex:1}
+#mapFilesPane>.section:first-child{gap:4px}
+#mapStudyAccount{gap:4px;align-items:center}
+#mapSourceBlank{position:relative}
+#mapSourceBlank>.mapPaneControl{position:absolute;right:10px;top:9px}
+.sourceHead .mapPaneControl{height:27px;min-width:26px}
+#mapPair .mapTools .mapPaneControl{margin-inline-start:2px}
+
+.mapBar,.mapNav,.mapViews,.mapTools,.mapToolGroup,.mapSub,#mapName,.mapZoom,.mapFuncs{display:flex;align-items:center}
+.mapBar{justify-content:space-between;flex-wrap:wrap;gap:6px 12px;min-height:52px;padding:8px 15px;border-bottom:1px solid #ededee}
+.mapNav,.mapTools,.mapSub,#mapName,.mapZoom,.mapFuncs{gap:6px}
+.mapTools{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.mapToolGroup{gap:2px}
+.mapToolGroup+.mapToolGroup{border-left:1px solid var(--rule);padding-left:6px}
+.mapViews{background:#f3f3f4;border-radius:8px;padding:2px;gap:2px;flex:none}
+.mapViews button,.mapTool{height:30px;border-radius:6px;white-space:nowrap;line-height:1.2}
+.mapViews button{padding:0 10px;color:#55575d;font-size:13px}
+.mapViews [aria-pressed=true]{background:white;color:#16171a;box-shadow:0 1px 2px #1112;font-weight:650}
+.mapTool{min-width:30px;gap:4px;padding:0 6px;font-size:12px}
+.mapTool svg{width:16px;height:16px}
+.mapTool[aria-pressed=true]{background:#ebebed;color:#24252a}
+.mapTool:focus-visible,#mapDetails button:focus-visible,.mapNode:focus-visible{outline:2px solid #7049a8;outline-offset:2px}
+.mapSub{justify-content:flex-start;padding:6px 12px;min-width:0}
 .mapSub small{white-space:nowrap}
-#mapName{min-width:0;gap:8px;font:15px var(--mono);color:#212537}
+#mapName{min-width:0;gap:7px;font:14px var(--mono);color:#25262a}
 #mapName b,#mapDetails strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mapStage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;background:radial-gradient(circle,#d7dbe1 0.8px,transparent 1px) center/19px 19px,#fafbfc;border-block:1px solid #e4e6ea;cursor:grab;isolation:isolate;user-select:none;-webkit-user-select:none}
+#mapStage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;background:radial-gradient(circle,#d9d9dc .7px,transparent .95px) center/20px 20px,#f9f9fa;border-block:1px solid #e7e7e9;cursor:grab;isolation:isolate;user-select:none;-webkit-user-select:none}
 #mapStage.dragging{cursor:grabbing}
 #mapWorld{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;transform-origin:0 0}
 .mapLines{overflow:visible;position:absolute;top:0;left:0;pointer-events:none;stroke-linecap:round}
@@ -32,7 +60,9 @@
 .mapNode.leaf{justify-content:flex-start;text-align:left;padding-left:14px}
 .mapNode.leaf b{font-family:var(--mono);font-size:14px}
 .mapNode.leaf small{font-family:var(--mono)}
-.mapNode:hover,.mapNode.selectedNode{box-shadow:0 0 0 3px #0001,0 4px 10px #13244010;outline:2px solid var(--tone);outline-offset:2px}
+.mapNode:hover{background:#f3f3f5;box-shadow:0 3px 8px #15152113}
+.mapNode.selectedNode{border-color:#8058ba;background:#f7f3fb;box-shadow:inset 0 0 0 1px #8058ba}
+.mapNode.hub:hover,.mapNode.origin:hover,.mapNode.hub.selectedNode,.mapNode.origin.selectedNode{background:#2e2e35}
 .edgeLabel{background:#fafbfc;border-radius:12px;font-size:13px;font-weight:650;color:var(--tone);pointer-events:none}
 .mapZoom{position:absolute;right:14px;bottom:13px;gap:0;background:white;border-radius:9px;border:1px solid #dee1e5;box-shadow:0 2px 6px #18203c0b;padding:2px}
 .mapZoom button{padding:4px 7px;min-width:29px;height:27px;font-size:17px}
@@ -44,80 +74,121 @@
 .mapFuncs{overflow:auto}
 .mapFuncs button{white-space:nowrap;color:#305c99;font:12px var(--mono)}
 #mapStepTip{border-top:1px solid var(--rule);padding-top:16px}
+@container(max-width:640px){
+  .mapToolLabel{display:none}
+}
 @container(max-width:500px){
-  .mapViews button{font-size:12px;padding:5px 8px}
+  .mapViews button{font-size:12px;padding-inline:8px}
   .mapBar,.mapSub,#mapDetails{padding-inline:10px}
   .mapSub small{font-size:11px}
   #mapDetails p{font-size:12px}
 }
 @container(max-width:385px){
-  .mapViews button{padding:5px 4px}
-  .mapBar{gap:2px}
+  .mapBar{gap:5px 8px}
+  .mapTool{min-width:29px}
   .mapSub small{display:none}
 }
-#desk.mapSpace{grid-template-columns:minmax(0,1fr) var(--codex-width,clamp(285px,26vw,388px))}
-#desk.mapSpace>aside,#mapPair.wideMap #mapPanel{display:none}
-#mapPanel{margin-right:6px}
-#mapPanel[aria-pressed=true]{background:#eff1f5}
 .mapNode.topic{font-size:15px;padding-inline:8px}
 .mapNode.leaf b{font-size:15px}
 .mapNode.leaf small{font-size:13px}
 .mapNode.leaf span{width:100%}
-@media(max-width:1080px){#desk.mapSpace{grid-template-columns:minmax(0,1fr) var(--codex-width,265px)}}
-@container(max-width:400px){#mapPanel{margin-right:0}.mapBar>button{padding:4px}}
-@container(max-width:620px){
- .mapBar{padding-inline:7px;gap:3px}
- .mapBar>button{padding:4px}
- .mapViews{min-width:0;overflow-x:auto}
- .mapViews button{flex:none;padding-inline:7px}
-}
 
-/* The source stays on the left in both embedded and expanded map views. */
+/* Keep the map on the left and source in the next column at every width. */
 #mapPair{display:flex;flex:1;min-width:0;min-height:0;background:white;overflow:hidden}
 #mapPair #graph{min-width:0}
-#mapSource{flex:0 0 clamp(min(215px,34%),var(--source-width,38%),max(34%,100% - 385px));min-width:0;display:flex;flex-direction:column;background:#fcfcfd}
-.sourceHead{border-bottom:1px solid #e4e7ed;min-height:55px;padding:10px 12px;gap:6px}
+#mapStudy{flex:0 0 clamp(min(200px,40%),var(--study-width,40%),max(min(200px,40%),calc(100% - var(--map-divider-reserve,277px))));
+  min-height:0;min-width:0;display:flex;flex-direction:column;background:#fbfbfc}
+#mapPair.tripleLayout #mapStudy{flex-basis:clamp(min(200px,40%),var(--source-width,38%),max(min(200px,40%),calc(100% - var(--map-divider-reserve,277px))))}
+#mapStudyHeader{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 14px;
+  min-height:45px;flex:none;border-bottom:1px solid #e5e5e8;background:#fff}
+#mapStudyTabs{display:flex;align-items:stretch;gap:12px;flex:none}
+#mapStudyAccount{min-width:0;display:flex;justify-content:flex-end}
+#mapStudyAccount #account{white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
+#mapStudyTabs button{position:relative;border-radius:6px;margin:6px 0;padding:5px 11px;
+  color:#63636b;font-size:13px;line-height:1.3}
+#mapStudyTabs button[aria-selected=true]{color:#24242a;background:#efeff1;font-weight:700}
+#mapStudyTabs button:focus-visible{outline:2px solid #7049a8}
+#mapStudySource,#mapStudyCodex,#mapSource{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column}
+#mapStudyCodex #assistant{flex:1;border-left:0}
+#mapStudyCodex #assistant>.section{display:none}
+#mapSourceBlank{flex:1;display:grid;align-content:center;justify-items:center;gap:5px;padding:12px 16px;text-align:center;color:#565660}
+#mapSourceBlank p{font-size:12px;color:#6a6a73}
+#mapSource:not([hidden])+#mapSourceBlank{display:none}
+#mapStudyFoot{flex:none;max-height:46%;overflow:auto;border-top:1px solid #e5e5e8;background:#fff;
+  container-type:inline-size;scrollbar-width:thin}
+#mapStudyFoot #mapDetails{min-height:0;max-height:none}
+#mapStudyFoot #routeGoal{padding:9px 12px 0}
+#mapStudyFoot #routeGoal:not([hidden])+#mapDetails{padding-top:6px}
+#mapStudyFoot #mapDetails strong,#mapStudyFoot #routeTitle{white-space:normal;overflow-wrap:anywhere}
+#mapStudyFoot .routeControls{flex-wrap:wrap}
+#mapStudyFoot .routeControls button{white-space:nowrap}
+.sourceHead{border-bottom:1px solid #ededee;min-height:52px;padding:8px 12px;gap:5px}
 #sourceName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left;font:600 13px var(--mono)}
-.sourceHead button{flex:none;padding:4px;font-size:12px;color:#38557a}
-#sourceClose{font-size:20px;line-height:1;color:#687387}
-.sourceFoot{display:flex;justify-content:space-between;font-size:12px;color:#657186;border-top:1px solid #e4e7ed;padding:10px 14px}
-#mapLines{overflow:auto;flex:1;position:relative;padding-block:14px;user-select:text;-webkit-user-select:text;counter-reset:source;tab-size:4}
-.sourceRow{display:flex;align-items:baseline;font:13px/1.78 var(--mono);min-height:1.78em;padding-right:8px;color:#222d3e}
-.sourceRow code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-.sourceRow:before{counter-increment:source;content:attr(data-line);min-width:3ch;padding:0 13px 0 7px;flex:none;text-align:right;font:12px var(--mono);color:#8c96a7;user-select:none;-webkit-user-select:none}
-.sourceRow.currentLine{background:#e5efff;box-shadow:inset 3px 0 #346ec9}
-.sourceRow.currentRange{background:#edf4ff;box-shadow:inset 3px 0 #7a9dcf}
+.sourceHead button{flex:none;height:29px;padding:0 6px;font-size:12px;color:#55565c;border-radius:6px}
+#sourceClose{font-size:19px;line-height:1;min-width:29px}
+.sourceIdentity{display:grid;gap:1px;min-width:0;flex:1}
+#sourcePos{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#626671}
+#mapSourceSurface{position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;--source-gutter:41px}
+#mapLines,#mapCode{position:absolute;inset:0;overflow:auto;padding:14px 0;font:13px/22px var(--mono);
+  tab-size:4;letter-spacing:0;font-variant-ligatures:none;white-space:pre;scrollbar-width:thin}
+#mapLines{user-select:text;-webkit-user-select:text}
+#sourceEdit[aria-pressed=true]{background:#efeff1;font-weight:650;color:#24242a}
+#mapCode{left:var(--source-gutter);width:calc(100% - var(--source-gutter));height:100%;margin:0;
+  padding-right:8px;border:0;border-radius:0;resize:none;outline:none;background:transparent;
+  color:transparent;-webkit-text-fill-color:transparent;caret-color:#222d3e}
+#mapCode::selection{background:#555eb144;color:transparent;-webkit-text-fill-color:transparent}
+#mapSourceSurface.sourceEditing #mapLines{scrollbar-color:transparent transparent}
+#mapCodeActions{flex:none;min-width:0;flex-wrap:wrap;justify-content:flex-end;padding:5px 8px;
+  background:#fbfbfc;border-top:1px solid #e5e5e8;gap:5px}
+#mapCodeActions button{flex:none;font-size:12px;padding:5px 8px;white-space:nowrap}
+#mapCodeState{margin-inline-end:auto;min-width:0;font-size:11px;color:#68616d}
+#mapSourceChanged{padding:5px 12px;background:#fff6e4;border-top:1px solid #efdcb3;color:#74491d;font-size:12px}
+.sourceRow{display:flex;width:max-content;min-width:100%;height:22px;padding-right:8px;color:#222d3e;
+  --source-row-bg:#fbfbfc;background:var(--source-row-bg)}
+.sourceRow code{font:inherit;white-space:pre;min-width:0}
+.sourceRow:before{position:sticky;left:0;content:attr(data-line);box-sizing:border-box;
+  flex:0 0 var(--source-gutter);padding:0 9px 0 6px;text-align:right;font:12px/22px var(--mono);
+  color:#8c96a7;background:var(--source-row-bg);user-select:none;-webkit-user-select:none}
+.sourceRow.currentLine{--source-row-bg:#e5efff;box-shadow:inset 3px 0 #346ec9}
+.sourceRow.currentRange{--source-row-bg:#edf4ff;box-shadow:inset 3px 0 #7a9dcf}
+.sourceRow.currentLine:before{box-shadow:inset 3px 0 #346ec9}
+.sourceRow.currentRange:before{box-shadow:inset 3px 0 #7a9dcf}
 .currentLine:before{color:#215da9;font-weight:700}
 .sourceRow .kw{color:#8041ac;font-weight:600}
 .sourceRow .numC{color:#b54e19}
 .sourceRow .str{color:#137462}
-#mapGrip{flex:0 0 7px;background:linear-gradient(to right,transparent 3px,#dce0e6 3px 4px,transparent 4px);cursor:col-resize;touch-action:none;display:grid;place-items:center}
-#mapGrip:before{content:'';width:3px;height:36px;border-radius:3px;background:#c1c8d1}
-#mapGrip:hover,#mapGrip:focus-visible{background:#e3ebf7}
-#compareCode[aria-pressed=true]{background:#e5efff;color:#2456a6}
+#mapGrip{flex:0 0 12px;position:relative;z-index:2;background:linear-gradient(to right,transparent 5px,#e3e3e6 5px 6px,transparent 6px);
+  cursor:col-resize;touch-action:none;display:grid;place-items:center;-webkit-user-select:none;user-select:none}
+#mapGrip:before{content:'';width:3px;height:25px;border-radius:3px;background:#c6c6cb}
+#mapGrip:hover,#mapGrip:focus-visible,#mapGrip.dragging{background:#eee8f5}
+#mapGrip:focus-visible{outline:1px solid #8058ba;outline-offset:-1px}
 @container(max-width:560px){
   .mapSub{padding-inline:10px;gap:6px}
   #mapInfo{font-size:10px}
-  #mapPanel{margin:0}
 }
-@container(max-width:410px){
-  .mapBar{flex-wrap:wrap}
-  .mapBar>button{padding:3px}
-}
-#desk.readingPair{grid-template-columns:var(--sidebar-width,clamp(190px,19vw,277px)) minmax(0,1fr)}
-#desk.readingPair.mapSpace{grid-template-columns:minmax(0,1fr)}
-#desk.readingPair>#assistant{display:none}
-#mapChat{font-size:12px;color:#405470;white-space:nowrap}
 #mapEmpty{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center;gap:9px;padding:18px;cursor:default}
 #mapEmpty p{margin:0;max-width:280px;color:#596371}
-#mapChat[aria-pressed=true]{background:#eff1f5}
 @media(max-height:680px){
-  #mapPair .mapBar{padding-block:5px 2px}
-  #mapPair .mapSub{padding-block:3px 5px}
+  #mapPair .mapBar{min-height:44px;padding-block:5px}
+  #mapPair .mapSub{padding-block:5px}
 }
 
 #coverageSource{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mapCoverage{margin-left:auto;background:#f1f4f8;color:#344b66;flex:none;font-size:11px;padding:4px 7px;border-radius:6px}
+#mapProjectMenu{position:relative;min-width:0;z-index:5}
+#mapProjectSummary{display:flex;align-items:center;gap:6px;min-height:28px;padding:3px 6px;cursor:pointer;
+  list-style:none;border-radius:6px}
+#mapProjectSummary::-webkit-details-marker{display:none}
+#mapProjectSummary:hover,#mapProjectMenu[open] #mapProjectSummary{background:#f1f1f3}
+#mapProjectSummary:focus-visible{outline:2px solid #7049a8}
+#mapProjectSummary>svg{width:13px;height:13px;color:#666772}
+.mapProjectActions{position:absolute;left:0;top:calc(100% + 4px);width:245px;max-width:70vw;padding:5px;
+  display:grid;gap:2px;background:#fff;border:1px solid #e1e1e6;border-radius:9px;box-shadow:0 5px 17px #2025321f}
+.mapProjectActions button{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:7px;row-gap:2px;
+  align-items:center;justify-content:stretch;padding:7px 9px;text-align:left;font-size:13px;color:#272830}
+.mapProjectActions button small{grid-column:2;white-space:normal;font-size:11px;color:#61646e}
+#mapCoverage{grid-template-columns:minmax(0,1fr)}
+#mapCoverage small{grid-column:1}
+#coverageSource{margin-left:auto}
 #scopePath{width:100%;box-sizing:border-box;margin:6px 0 12px;padding:7px;border:1px solid #d8dde4;border-radius:6px}
 .scopeActions{margin-bottom:10px}
 #atlasQuery{min-width:0;font-size:13px;border:1px solid #dfe2e7;border-radius:7px;padding:6px 10px;background:white;color:#203043}
@@ -132,20 +203,21 @@
 .sourceRow:hover{background:#edf3f9;cursor:pointer}
 .routeControls,.routeControls label{display:flex;align-items:center;gap:9px}
 .routeControls label{flex:none;cursor:pointer;font-size:13px;gap:6px}
-#routeDone{cursor:pointer;accent-color:#15745f;width:16px;height:16px;flex:none;margin:0}
-#graph.readingRoute #mapDetails{padding:12px 17px;max-height:165px;flex:none;border-top:1px solid #e3e7eb}
+#routeDone{cursor:pointer;accent-color:#7049a8;width:16px;height:16px;flex:none;margin:0}
+#mapPair.readingRoute #mapDetails{padding:10px 12px;flex:none}
 .routeLesson b{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:14px}
-.routeLesson small{display:block;font-size:13px;line-height:1.5;color:#455468;margin:4px 0 10px}
+.routeLesson small{display:block;font-size:13px;line-height:1.5;color:#55575f;margin:4px 0 9px}
 #mapDetails .routeControls button{margin:0;min-height:32px;padding:5px 12px}
-.mapNode.routeStep{text-align:left;justify-content:flex-start;gap:10px;border-color:color-mix(in srgb,var(--tone) 50%,white)}
-.routeStep i{background:color-mix(in srgb,var(--tone) 10%,white);min-width:30px;text-align:center;font:650 15px/30px var(--mono);border-radius:50%;color:var(--tone)}
+.mapNode.routeStep{text-align:left;justify-content:flex-start;gap:10px;border-color:#cdced3}
+.routeStep i{background:#eeeef1;min-width:30px;text-align:center;font:650 15px/30px var(--mono);border-radius:50%;color:#565761}
 .routeStep b{font-size:15px}
 .routeStep.learned small:after{content:'  ✓ 已学';color:#14735b}
-.mapNode.routeStep.selectedNode{border:2px solid var(--tone);background:color-mix(in srgb,var(--tone) 6%,white);box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 14%,transparent)}
-.routeStep.selectedNode i{color:white;background:var(--tone)}
+.routeStep.selectedNode i{color:white;background:#754bac}
+#graph.readingRoute .mapLines [data-link]:not([data-impact-edge]){stroke:#aeafb8}
+#graph.readingRoute .mapLines .mapHot:not([data-impact-edge]){stroke:#8058ba;stroke-width:2.8}
 .routeHub b{font-size:17px}
 .routeHub small{font-size:13px}
-@media(max-height:680px){#graph.readingRoute #mapDetails{padding:6px 10px}.routeLesson small{margin:2px 0 4px;font-size:12px}}
+@media(max-height:680px){#mapPair.readingRoute #mapDetails{padding:7px 10px}.routeLesson small{margin:2px 0 4px;font-size:12px}}
 @container(max-width:509px){
   .mapNode.routeStep{gap:6px;padding:4px 8px}
   .routeStep i{font-size:14px;line-height:25px;min-width:25px}
@@ -158,31 +230,28 @@
 /* Keep the route and its question visible while reading the source. */
 #graph.readingRoute .mapSub{padding-block:6px}
 #graph.readingRoute #mapInfo{display:none}
-#routeGoal{font-size:16px;font-weight:650;line-height:1.45;padding:4px 18px 12px;overflow-wrap:anywhere}
-#routeGoal::before{content:"本次目标";display:inline-block;font-size:11px;vertical-align:2px;color:#116553;background:#edf7f4;border-radius:5px;padding:3px 7px;margin-right:9px}
+#routeGoal{display:flex;align-items:baseline;gap:8px;padding:1px 16px 9px;color:#4e4f57;font-size:13px;line-height:1.48;overflow-wrap:anywhere}
+.goalLabel{flex:none;color:#5c5d64;font-size:11px;font-weight:650}
 #routeReview summary{cursor:pointer;color:#305c99;font-weight:550;font-size:13px}
 #routeReview details{margin-bottom:6px}
-#graph.readingRoute #mapDetails:has(#routeReview){max-height:44%}
+
 #routeReview b{font-size:14px}
 #mapCoach{overflow-wrap:anywhere}
 @container(max-width:490px){
-  #routeGoal{font-size:14px;padding:4px 10px 8px}
+  #routeGoal{font-size:12px;padding:1px 10px 7px}
   #graph.readingRoute .mapSub{gap:2px;flex-wrap:wrap}
 }
-.branchJump:hover{background:#dcefe9}
 #graph.readingRoute .mapSub{gap:9px}
 #graph.readingRoute .routeStep.learned small:after{content:'  ✓ 已读'}
-#graph .chapterNode{background:#fff;border-color:#ccd6d7;font-size:14px}
-#graph .activeChapter{color:#105c4c;background:#edf8f4;border-color:#238269}
+#graph .chapterNode{background:#fff;border-color:#cdced3;font-size:14px}
+#graph .activeChapter{color:#523576;background:#f5f0fa;border-color:#a68ac8}
 #graph .chapterNode small{font:12px var(--mono)}
 #graph .routeHub b{font-size:16px}
-#openTeacher{display:none}
-#desk.readingPair #openTeacher{display:inline-block;color:#12634e;white-space:nowrap}
-#chat #mapCoach{font-size:14px;line-height:1.55;color:#212936}
+#chat #mapCoach{font-size:14px;line-height:1.55;color:#27282d}
 #chat #mapCoach h3{margin:0 0 7px}
 #chat #mapCoach p{font-size:14px;line-height:1.6;margin:5px 0;color:#455364}
 #mapCoach .teachNote,#stepQuiz,#chat #mapStepTip{margin-top:15px;padding-top:13px;border-top:1px solid var(--rule)}
-#mapCoach .branchJump{color:#186a57;font-weight:550;font-size:12px;margin:4px 6px 0 0;padding:4px 8px;background:#edf7f4}
+#mapCoach .branchJump{color:#44454d;font-weight:550;font-size:12px;margin:4px 6px 0 0;padding:4px 8px;background:#f1f1f3}
 #chat #mapStepTip{font-size:13px}
 .quizOptions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 #stepQuiz button.line{border:1px solid #dce0e6;background:#fff;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit;line-height:1.45;padding:6px 10px}
@@ -193,15 +262,20 @@
 #quizFeedback.pass{background:#edf8f4;color:#125c49}
 #quizFeedback.retry{background:#fff6e8;color:#834704}
 @container(max-width:480px){
-  #graph.readingRoute #mapName{display:none}
-  #graph.readingRoute .routeControls{gap:4px}
-  #graph.readingRoute .routeControls button{padding:4px 6px;font-size:12px}
+  #graph.readingRoute #mapName{font-size:12px}
+  #mapPair.readingRoute .routeControls{gap:4px}
+  #mapPair.readingRoute .routeControls button{padding:4px 6px;font-size:12px}
 }
 
 
 #mapJob:not([hidden]){display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:12px;line-height:1.45;padding:7px 14px;margin:0 8px 6px;border-radius:8px;background:#f3f5f8;color:#3e4858}
 #mapJob [role=status]{flex:1 1 165px}
 #mapJob button{font-size:12px;padding:4px 8px;background:white}
+#regenerateMap{white-space:nowrap}
+.mapChoices{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;margin-top:13px}
+.mapChoices label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.mapChoices select{font:inherit;color:var(--ink);width:100%;min-height:34px;border:1px solid var(--rule);border-radius:7px;background:white;padding:5px}
+#mapChoiceNote{font-size:12px;color:#536176}
 #mapElapsed{font-variant-numeric:tabular-nums}
 #mapElapsed,#routeCoverage{color:#536275;font-size:12px}
 
@@ -210,3 +284,130 @@
 #analysisWaiting strong{display:block;margin:9px 0;font-size:19px;letter-spacing:.3px}
 #analysisWaiting p{margin:0;line-height:1.65;color:#536176;font-size:13px;overflow-wrap:anywhere}
 #mapJob [role=status]{overflow-wrap:anywhere}
+#coverageStatus{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 12px 6px;
+  color:#536176;font-size:12px;line-height:1.4}
+#coverageStatus button{padding:2px 5px;font-size:11px;line-height:1.3;color:#38537c}
+.indexDetails{margin:9px 0;padding:9px 11px;border:1px solid var(--rule);border-radius:8px}
+.indexDetails summary{cursor:pointer;font-weight:600}
+.indexDetails article{padding:8px 0}
+.indexDetails article+article{border-top:1px solid var(--rule)}
+.indexDetails article p{margin:3px 0;overflow-wrap:anywhere}
+.indexDetails article div{margin-top:6px}
+#parseRetryNote{color:#365577}
+.functionImpact p{margin:7px 0;font-size:13px;line-height:1.5}
+.functionImpact ul{padding-left:18px;margin:7px 0}
+.functionImpact li{overflow-wrap:anywhere;font-size:13px;padding:4px 0}
+.functionImpact small{display:block;color:#526176;margin:2px 0}
+.impactLink{font-size:12px;text-align:left;color:#365b97;padding:2px 4px;overflow-wrap:anywhere}
+.impactCaution{color:#536176}
+.mapDetailsHeader{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap}
+.mapDetailsHeader>strong,.mapDetailsHeader>b{flex:1 1 180px;min-width:0}
+#mapDetails .mapImpactAction{min-height:29px;padding:4px 8px;white-space:nowrap;font-weight:550;color:#484950;border-color:#d7d7dc}
+#mapDetails .mapImpactAction:hover{background:#f3f3f4;border-color:#aaaab1}
+.mapImpactHint{font-size:11px;color:#536176}
+
+/* Verified impact is a separate layer: never recolor normal architecture edges
+   or imply that an unverified call names a particular target. */
+#mapImpactLayer{flex:none;max-height:134px;overflow:auto;padding:7px 12px;background:#f7faff;border-top:1px solid #d2dff1;font-size:12px}
+#mapImpactLayer[hidden]{display:none}
+.impactLayerHead,.impactGroup{display:flex;align-items:center;gap:5px 7px;flex-wrap:wrap}
+.impactLayerHead>b{color:#263852;overflow-wrap:anywhere}
+.impactLayerHead button,.impactGroup button{padding:2px 5px;color:#294b77;background:#fff;border:1px solid #dbe4ef;border-radius:5px}
+.impactGroup{padding:3px 0}
+.impactGroup>b{white-space:nowrap}
+.impactGroup span{color:#536176}
+.impactGroup[data-role=in]>b{color:#1a58bd}
+.impactGroup[data-role=out]>b{color:#087b5b}
+.impactGroup[data-role=unknown]>b{color:#875613}
+.mapNode.impactFocus{border-color:#7642ba;box-shadow:inset 0 0 0 1px #7642ba}
+.mapNode.impactUpstream{background:#eaf2ff;border:2px solid #1a58bd}
+.mapNode.impactDownstream{background:#e8f8f1;border:2px solid #087b5b}
+.mapNode.impactUpstream.impactDownstream{background:linear-gradient(120deg,#eaf2ff 50%,#e8f8f1 50%)}
+.mapNode.impactUnverified{box-shadow:0 0 0 2px #cb913d}
+.mapLines [data-impact-edge]{stroke-width:3.2;opacity:.9}
+.mapLines [data-impact-edge=in]{stroke:#1a58bd}
+.mapLines [data-impact-edge=out]{stroke:#087b5b}
+
+#mapSnapshot{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;padding:7px 16px;background:#fff6e4;color:#74491d;border-top:1px solid #efdcb3;font-size:12px}
+#mapSnapshot button{margin-left:auto;color:inherit;padding:4px 7px;font-weight:650}
+
+@container(max-width:340px){
+  #mapStudyFoot #mapDetails{padding:8px 10px}
+  #mapStudyFoot .routeControls{gap:4px}
+  #mapStudyFoot #mapDetails .routeControls button{padding-inline:7px}
+}
+
+@media(max-height:680px){
+  #mapStudyCodex #assistant #chat{padding-block:10px}
+  #mapStudyCodex #mapCoach .teachNote,#mapStudyCodex #stepQuiz,#mapStudyCodex #chat #mapStepTip{margin-top:8px;padding-top:7px}
+  #mapStudyCodex #assistant .askArea{padding-block:6px}
+  #mapStudyCodex #assistant .composer textarea{height:49px}
+}
+
+
+/* The map's source pane owns tabs and optional file comparisons. */
+#mapStudySource{position:relative;container-type:inline-size}
+#mapFileTabs{display:flex;flex:none;min-width:0;min-height:29px;overflow:auto;scrollbar-width:thin;
+  border-bottom:1px solid #e5e5e8;background:#f7f7f8}
+#mapFileTabs .fileTab{flex:none;max-width:180px}
+#mapFileTabs .selected{background:#fff;box-shadow:inset 0 -2px #7c5ab0}
+#mapFileTabs .fileTabOpen{padding-block:3px}
+#mapSourceDeck{position:relative;display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
+.mapCompareTile{display:flex;flex:1 0 155px;max-width:100%;flex-direction:column;min-height:0;
+  min-width:0;overflow:hidden;background:#fbfbfc;border:1px solid #dddde3;border-radius:5px}
+.compareHead{min-width:0;padding:2px 5px;min-height:30px;border-bottom:1px solid #e5e5e8;gap:3px}
+.compareHead b{overflow:hidden;min-width:0;flex:1;text-overflow:ellipsis;white-space:nowrap;font:600 11px var(--mono)}
+.compareHead button,.compareActions button{font-size:11px;padding:3px 5px;flex:none}
+.compareSurface{position:relative;flex:1;min-height:0;min-width:0;--source-gutter:41px}
+.compareLines,.mapCompareInput{position:absolute;inset:0;overflow:auto;padding:8px 0;font:13px/22px var(--mono);
+  tab-size:4;letter-spacing:0;font-variant-ligatures:none;white-space:pre;scrollbar-width:thin}
+.compareLines{scrollbar-color:transparent transparent}
+.mapCompareInput{left:var(--source-gutter);width:calc(100% - var(--source-gutter));height:100%;margin:0;
+ padding-right:8px;border:0;border-radius:0;resize:none;outline:none;background:transparent;
+ color:transparent;-webkit-text-fill-color:transparent;caret-color:#222d3e}
+.mapCompareInput::selection{background:#555eb144;color:transparent;-webkit-text-fill-color:transparent}
+.compareActions{padding:2px 5px;gap:3px;border-top:1px solid #e5e5e8;min-width:0}
+.compareActions small{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#clearMapSelection{white-space:nowrap;padding:3px 6px;color:#5d4580;font-size:11px}
+#mapDiffNote{font-size:13px;color:#925127}
+
+
+/* Source groups stay inside the source lane; the outer layout does not
+   grow when a group opens. Compact lanes stack; wider ones compare side by side. */
+#mapGroupWorkspace{position:relative;display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;
+  overflow:auto;scrollbar-width:thin;background:#fbfbfc}
+#mapGroupWorkspace[data-axis=row]{flex-direction:row}
+#mapComparePanels{display:contents}
+#mapPrimaryGroup,.sourceGroup{display:flex;flex:1 0 var(--group-size,175px);flex-direction:column;min-width:0;
+  min-height:170px;max-width:none;overflow:hidden;background:#fbfbfc;border:0;border-radius:0}
+#mapGroupWorkspace:not(.multiSourceGroups)>#mapPrimaryGroup{flex:1 1 0;min-height:0}
+#mapGroupWorkspace[data-axis=row].multiSourceGroups #mapPrimaryGroup,
+#mapGroupWorkspace[data-axis=row].multiSourceGroups .sourceGroup{min-width:220px;min-height:0;flex-basis:var(--group-size,220px)}
+#mapGroupWorkspace .foldedGroup,#mapGroupWorkspace[data-axis=row].multiSourceGroups .foldedGroup{min-width:0;min-height:29px;flex:0 0 29px}
+#mapGroupWorkspace .foldedGroup>:not(.sourceGroupBar){display:none}
+#mapGroupWorkspace[data-axis=row] .foldedGroup .sourceGroupBar{flex-direction:column}
+#mapGroupWorkspace[data-axis=row] .foldedGroup .sourceGroupTabs,
+#mapGroupWorkspace[data-axis=row] .foldedGroup #mapFileTabs{display:none}
+.sourceGroupBar{display:flex;min-width:0;flex:none;align-items:stretch;gap:2px;background:#f7f7f8;border-bottom:1px solid #e5e5e8}
+.sourceGroupBar:has(#mapFileTabs[hidden]):has(#mapFoldPrimary[hidden]){display:none}
+.sourceGroupBar #mapFileTabs,.sourceGroupTabs{display:flex;flex:1;min-width:0;overflow:auto;min-height:29px;border-bottom:none}
+.sourceGroupTabs .fileTab,.sourceGroupBar #mapFileTabs .fileTab{max-width:165px}
+.sourceGroupTabs .fileTabOpen{padding-block:3px}
+.sourceGroupButton{flex:0 0 22px;min-width:22px;padding:2px 4px;font-size:13px;color:#57585f;border-radius:5px}
+.activeGroup>.sourceGroupBar{box-shadow:inset 0 -2px #7958a9;background:#f2eef6}
+.sourceGroupGrip{position:relative;z-index:1;flex:0 0 9px;min-width:0;background:linear-gradient(to bottom,transparent 4px,#dddce1 4px 5px,transparent 5px);
+  cursor:row-resize;touch-action:none;user-select:none}
+#mapGroupWorkspace[data-axis=row] .sourceGroupGrip{cursor:col-resize;background:linear-gradient(to right,transparent 4px,#dddce1 4px 5px,transparent 5px)}
+.sourceGroupGrip:hover,.sourceGroupGrip:focus-visible,#mapGroupWorkspace[data-axis=row] .sourceGroupGrip:hover,
+#mapGroupWorkspace[data-axis=row] .sourceGroupGrip:focus-visible{background:#e9e2f0;outline:none}
+.sourceGroupDrop{position:relative}
+.sourceGroupDrop::after{content:'';position:absolute;z-index:3;inset:0;pointer-events:none;box-shadow:inset 0 0 0 2px #9674bc}
+/* This layer is outside the scrolling group workspace; a partially visible
+   group still gets a legible label that cannot capture drag events. */
+#mapSourceDropHint{position:absolute;z-index:4;display:grid;place-items:center;padding:8px 10px;text-align:center;
+  pointer-events:none;color:#422c67;background:#f3edf8f5;border:1px dashed #8867ab;border-radius:7px;font-size:13px;font-weight:600}
+#mapSourceDropHint[data-kind=group]{max-width:calc(100% - 12px);width:max-content;
+  left:clamp(min(76px,50%),var(--source-drop-x),max(50%,calc(100% - 76px)));
+  top:clamp(20px,var(--source-drop-y),max(20px,calc(100% - 20px)));transform:translate(-50%,-50%)}
+#mapSourceDropHint[data-kind=bottom]{inset:auto 5px 5px}
+#mapSourceDropHint[data-kind=right]{inset:5px 5px 5px auto;width:90px}

@@ -1,15 +1,21 @@
 """Static project atlas. Never load modules from the selected directory."""
 import ast
+import builtins
 import hashlib
 import json
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import time
+from uuid import uuid4
 
 from source_flow import python_flow
+from function_impact import impact_spans
 
 VERSION = '040.1'
+PY_INDEX = 'python-diagnostics-054-v3'
+PY_RUNTIME = f'{sys.implementation.name} {sys.version.split()[0]}'
 LANG = dict(py='Python', js='JavaScript', mjs='JavaScript', cjs='JavaScript',
             ts='TypeScript', tsx='TSX', jsx='JSX', java='Java', kt='Kotlin', kts='Kotlin',
             swift='Swift', cs='C#', c='C', h='C/C++', cc='C++', cpp='C++', hpp='C++',
@@ -36,6 +42,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
+def cached_object(row):
+    """Treat one unreadable JSON record as a miss, not a broken workspace."""
+    if row:
+        try:
+            value=json.loads(row[0])
+            if isinstance(value,dict):return value
+        except (TypeError,ValueError,RecursionError):
+            pass
+    return {}
+
+
 def connect(home):
     db=sqlite3.connect(home/'maps.sqlite3',timeout=8)
     db.executescript("""
@@ -53,11 +70,28 @@ def connect(home):
     return db
 
 
-def python_index(text, meta, add):
-    tree=ast.parse(text)
+def python_index(text, meta, add, tree):
     flow=python_flow(text,tree)
     meta['parser']='AST'
     meta['imports']=flow['imports']
+    # Exclude names with other apparent bindings rather than assuming calls
+    # still reach a top-level import or builtin.
+    top=set(tree.body)
+    rebound=set()
+    for item in ast.walk(tree):
+        if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)):
+            rebound.add(item.id)
+        elif isinstance(item,(ast.ClassDef,ast.FunctionDef,ast.AsyncFunctionDef)):
+            rebound.add(item.name)
+        elif isinstance(item,ast.arg):
+            rebound.add(item.arg)
+        elif isinstance(item,ast.ExceptHandler) and item.name:
+            rebound.add(item.name)
+        elif isinstance(item,(ast.Import,ast.ImportFrom)) and item not in top:
+            rebound.update(n.asname or n.name.split('.')[0] for n in item.names)
+    meta['rebound']=sorted(rebound)
+    meta['state']=[]
+    imported={i['name'] for i in meta['imports']}
     meta['events']=[dict(line=e['line'],name=e['label'],target=e['target'])
                     for e in (flow['window'] or {}).get('events',[])]
     for s in tree.body:
@@ -91,11 +125,17 @@ def python_index(text, meta, add):
             name=ref(n.func)
             if name:
                 if name.startswith(('self.','cls.')) and owner:name=owner+'.'+name.split('.',1)[1]
-                meta['calls'].append(dict(name=name,line=line,owner=fn))
+                call=dict(name=name,line=line,end=n.end_lineno,owner=fn)
+                if isinstance(n.func,ast.Name) and name not in rebound and name not in imported and callable(getattr(builtins,name,None)):
+                    call['builtin']=True
+                meta['calls'].append(call)
                 key=name.split('.')[-1]
                 if key in OPERATIONS:add(*OPERATIONS[key],line,n.end_lineno)
                 if key in ('Tk','mainloop','QApplication','show'):add('界面','窗口与交互',line,n.end_lineno)
                 if key in ('connect','execute','cursor'):add('存储','数据库操作',line,n.end_lineno)
+        elif isinstance(n,ast.Attribute) and owner and isinstance(n.value,ast.Name) and n.value.id in ('self','cls'):
+            if isinstance(n.ctx,(ast.Store,ast.Load)):
+                meta['state'].append(dict(name=owner+'.'+n.attr,owner=fn,line=line,write=isinstance(n.ctx,ast.Store)))
         elif isinstance(n,(ast.If,ast.IfExp)):add('条件','条件判断',line,n.end_lineno)
         elif isinstance(n,(ast.While,ast.For,ast.AsyncFor)):add('循环','循环处理',line,n.end_lineno)
         elif isinstance(n,(ast.Try,ast.Raise)):add('异常','异常处理' if isinstance(n,ast.Try) else '抛出异常',line,n.end_lineno)
@@ -265,29 +305,74 @@ def classify(meta):
     return '其他源码'
 
 
-def index(db,item):
+def index(db,item,refresh=False):
     path=item['path']
     ext=path.rsplit('.',1)[-1].lower()
-    uid=digest([VERSION,ext,item['sha']])
-    row=db.execute('SELECT body FROM units WHERE id=?',(uid,)).fetchone()
-    if row:
-        item.update(json.loads(row[0]))
+    parser=[PY_INDEX,PY_RUNTIME] if ext=='py' else None
+    uid=digest([VERSION,ext,item['sha'],parser]) if parser else digest([VERSION,ext,item['sha']])
+    row=None if refresh else db.execute('SELECT body FROM units WHERE id=?',(uid,)).fetchone()
+    cached=cached_object(row)
+    meta=cached.get('meta')
+    if (isinstance(meta,dict) and meta.get('lang')==LANG[ext] and meta.get('parser')
+            and all(isinstance(meta.get(k),list) for k in ('imports','classes','functions','calls','events','points'))):
+        if ext=='py' and not isinstance(cached.get('impactRanges'),list):
+            # Extend 0.5.5 index entries in place. The saved map, source revision
+            # and generated analysis checkpoints are unchanged.
+            cached['impactRanges']=[]
+            if not cached.get('parseFailed'):
+                try:cached['impactRanges']=impact_spans(ast.parse(item['text'],filename=path))
+                except (SyntaxError,ValueError,RecursionError):pass
+            db.execute('UPDATE units SET body=? WHERE id=?',(json.dumps(cached,ensure_ascii=False),uid))
+        item.update(cached)
+        if 'diagnostic' in item:item['diagnostic']={**item['diagnostic'],'path':path}
         return True
     meta=dict(lang=LANG[ext],parser='词法',imports=[],classes=[],functions=[],calls=[],events=[],points=[],script=0)
     def add(kind,title,line,end=None):
         meta['points'].append(dict(type=kind,title=title,line=line,end=end or line))
     content={'meta':meta}
     if ext=='py':
-        try:content['flow']=python_index(item['text'],meta,add)
-        except (SyntaxError,ValueError,RecursionError):
-            content.update(parseFailed=True,flow=None)
+        stage='语法分析'
+        content['impactRanges']=[]
+        try:
+            tree=ast.parse(item['text'],filename=path)
+            stage='源码索引'
+            content['flow']=python_index(item['text'],meta,add,tree)
+            content['impactRanges']=impact_spans(tree)
+        except (SyntaxError,ValueError,RecursionError) as error:
+            diagnostic=dict(stage=stage,type=type(error).__name__,message=getattr(error,'msg',str(error)),
+                            parser=PY_RUNTIME)
+            for key,attr in (('line','lineno'),('column','offset'),('endLine','end_lineno'),('endColumn','end_offset')):
+                value=getattr(error,attr,None)
+                if isinstance(value,int) and value>0:diagnostic[key]=value
+            content.update(parseFailed=True,flow=None,diagnostic=diagnostic)
             meta['parser']='失败'
     else:lexical_index(item['text'],meta,add)
     meta['points'].sort(key=lambda p:p['line'])
     meta['topic']=classify(meta)
-    db.execute('INSERT OR IGNORE INTO units VALUES (?,?)',(uid,json.dumps(content,ensure_ascii=False)))
+    db.execute('INSERT OR REPLACE INTO units VALUES (?,?)',(uid,json.dumps(content,ensure_ascii=False)))
     item.update(content)
+    if 'diagnostic' in item:item['diagnostic']={**item['diagnostic'],'path':path}
     return False
+
+
+def last_map_snapshot(db,bucket,revision,manifest):
+    """Recover the last successful map and the exact source hashes it used."""
+    from analysis_jobs import cached_plan
+    rows=db.execute("""SELECT p.body,s.graph,p.revision FROM study_plans p
+        JOIN snapshots s ON s.project=p.bucket AND s.revision=p.revision
+        WHERE p.bucket=? AND p.revision!=? ORDER BY p.rowid DESC""",(bucket,revision))
+    for body,graph_body,old_revision in rows:
+        plan=cached_plan((body,))
+        old=cached_object((graph_body,)).get('manifest')
+        if (not plan or not isinstance(old,dict) or not old
+            or not all(isinstance(p,str) and isinstance(sha,str) for p,sha in old.items())
+            or not plan['fingerprints'].keys()<=old.keys()
+            or digest([VERSION,old])!=old_revision):
+            continue
+        return plan,dict(revision=old_revision,manifest=old,
+                         changed=sorted(p for p in old.keys()&manifest.keys() if old[p]!=manifest[p]),
+                         added=sorted(manifest.keys()-old.keys()),missing=sorted(old.keys()-manifest.keys()))
+    return None,None
 
 
 def graph(db,project,files,coverage):
@@ -295,9 +380,13 @@ def graph(db,project,files,coverage):
     revision=digest([VERSION,manifest])
     bucket=digest([project,coverage['scope'],coverage['only'],coverage['offset']])
     cached=db.execute('SELECT graph FROM snapshots WHERE project=? AND revision=?',(bucket,revision)).fetchone()
-    if cached:
-        result=json.loads(cached[0])
-    else:
+    result=cached_object(cached)
+    deps=result.get('deps')
+    index_stamp=digest(sorted((f['path'],f['meta']['parser'],f['meta']['imports']) for f in files))
+    cached=(result.get('indexStamp')==index_stamp and result.get('manifest')==manifest and isinstance(deps,dict) and deps.keys()==manifest.keys()
+            and all(isinstance(row,list) and all(isinstance(p,str) and p in manifest for p in row)
+                    for row in deps.values()))
+    if not cached:
         # Resolve only exact local imports. Similar basenames never imply a call.
         modules={str(Path(p).with_suffix('')):p for p in manifest}
         dependencies={}
@@ -322,8 +411,8 @@ def graph(db,project,files,coverage):
                     dest=modules.get(key) or modules.get(key+'/__init__')
                     if dest and dest!=path:deps.add(dest)
             dependencies[path]=sorted(deps)
-        result=dict(deps=dependencies,manifest=manifest)
-        db.execute('INSERT OR IGNORE INTO snapshots VALUES (?,?,?,?)',
+        result=dict(deps=dependencies,manifest=manifest,indexStamp=index_stamp)
+        db.execute('INSERT OR REPLACE INTO snapshots VALUES (?,?,?,?)',
                    (bucket,revision,int(time.time()),json.dumps(result,ensure_ascii=False)))
     for f in files:
         path=f['path']
@@ -337,12 +426,16 @@ def graph(db,project,files,coverage):
         f['version']=digest([(n,manifest[n]) for n in sorted(seen)])
     state=db.execute('SELECT body FROM positions WHERE project=?',(bucket,)).fetchone()
     row=db.execute('SELECT body FROM study_plans WHERE bucket=? AND revision=?',(bucket,revision)).fetchone()
-    from analysis_jobs import ENGINE
-    plan=json.loads(row[0]) if row else None
-    if plan and (plan.get('engine')!=ENGINE or not plan.get('architecture')):
-        plan=None
-    return dict(plan=plan,deps=result['deps'],revision=revision,bucket=bucket,
-                saved=json.loads(state[0]) if state else {},cached=bool(cached))
+    from analysis_jobs import cached_plan, failed_run
+    complete=cached_plan(row)
+    partial=failed_run(db,bucket,revision)
+    candidate=partial.get('plan',{})
+    old,snapshot=last_map_snapshot(db,bucket,revision,manifest) if not complete else (None,None)
+    visible=complete or old or (candidate if candidate.get('architecture') and candidate.get('chapters') else None)
+    return dict(plan=visible,snapshot=snapshot,complete=bool(complete),deps=result['deps'],revision=revision,bucket=bucket,
+                analysisFailures=partial.get('failures',[]),
+                partial=candidate.get('architecture',[]) if not visible else [],
+                saved=cached_object(state),cached=cached)
 
 
 SECRET=re.compile(r'(?i)\b(?:password|passwd|pwd|secret|authorization|bearer|access[_-]?key|api[_-]?key|token|cookie|private[_-]?key)\b|://[^/\s]+:[^/\s]+@|-----BEGIN|(?:gh[pousr]_|sk-|AKIA|eyJ)[A-Za-z0-9_-]{12,}')
@@ -536,27 +629,98 @@ def action(db,project,q,collect,invoke,blocked,notify=lambda state:None):
         db.execute('INSERT OR REPLACE INTO positions VALUES (?,?)',(q['bucket'],state))
         return {}
     if q.get('auto'):raise ValueError('请先确认本次发送的源码片段。')
+    regenerate=q.get('regenerate',False)
+    if type(regenerate) is not bool:raise ValueError('导图操作不正确。')
     scan=collect()
     atlas=scan['atlas']
-    chunks=project_evidence(scan['files'],atlas['deps'],blocked)
+    from analysis_jobs import Analysis, LEGACY_SELECTION, cached_plan, failed_run, failures_key, numbered
+    legacy_selection=dict(zip(('model','effort'),LEGACY_SELECTION))
+    latest=db.execute('SELECT body FROM study_plans WHERE bucket=? ORDER BY rowid DESC LIMIT 1',
+                      (atlas['bucket'],)).fetchone()
+    previous=(atlas['plan'] if atlas.get('snapshot') else cached_plan(latest)) or {}
+    previous_selection=previous.get('selection',legacy_selection) if previous else None
+    marker=digest(['map-run-053',atlas['revision'],regenerate])
+    pending=cached_object(db.execute('SELECT body FROM analysis_parts WHERE bucket=? AND id=?',
+                                     (atlas['bucket'],marker)).fetchone())
+    all_chunks=project_evidence(scan['files'],atlas['deps'],blocked)
+    retry_file=q.get('retryFile')
+    retry=None
+    chunks=all_chunks
+    if retry_file is not None:
+        retry=failed_run(db,atlas['bucket'],atlas['revision'])
+        if (regenerate or not isinstance(retry_file,str) or
+            not any(f['path']==retry_file for f in retry.get('failures',[]))):
+            raise ValueError('没有找到此文件的失败记录；源码如有变化，请重新扫描。')
+        chunks=[c for c in all_chunks if c['path']==retry_file]
+        if not chunks:raise ValueError('此文件已不在可确认的发送范围。')
     selected={c['path'] for c in chunks}
     versions={f['path']:f['version'] for f in scan['files'] if f['path'] in selected}
-    token=digest([project,atlas["bucket"],atlas["revision"],chunks,versions])
+    token=digest([project,atlas["bucket"],atlas["revision"],chunks,versions,regenerate])
+    if retry:
+        token=digest([token,retry['id'],retry_file])
     if a=='map_preview':
-        started=db.execute('SELECT 1 FROM analysis_parts WHERE bucket=? AND id=?',
-                           (atlas['bucket'],atlas['revision'])).fetchone()
-        return dict(files=chunks,token=token,resume=bool(started and not atlas['plan']),
+        if not pending and not regenerate and not atlas['plan']:
+            legacy_pending=db.execute('SELECT 1 FROM analysis_parts WHERE bucket=? AND id=?',
+                                      (atlas['bucket'],atlas['revision'])).fetchone()
+            if legacy_pending:pending=dict(selection=legacy_selection,explicit=True)
+        return dict(files=chunks,token=token,resume=bool(pending.get('explicit')),
+                    pending=pending.get('selection'),previous=previous_selection,
+                    retrySelection=retry['plan']['selection'] if retry else None,
                     indexed=len(scan['files']),partial=scan['coverage']['more'] or scan['coverage']['scanLimited'])
     if q.get('token')!=token or q.get('approve') is not True:
         raise ValueError('内容已变化，请重新预览。')
     if not chunks:raise ValueError('没有可发送的源码片段。')
-    if atlas['plan']:return dict(chapters=len(atlas['plan']['chapters']))
+    model,effort=q.get('model'),q.get('effort')
+    if not isinstance(model,str) or not isinstance(effort,str):
+        raise ValueError('请先确认模型和推理强度。')
+    import coach
+    coach.model_options(model,effort)
+    selection=dict(model=model,effort=effort)
+    if retry:
+        base=retry['plan']
+        if base['selection']!=selection:raise ValueError('仅重试此文件时须沿用原模型和推理强度。')
+        job=Analysis(db,scan,numbered(all_chunks),invoke,notify,collect,(model,effort),base['epoch'])
+        plan=job.retry_file(retry_file,base,retry['failures'])
+        marker=digest(['map-run-053',atlas['revision'],retry['regenerate']])
+        return save_analysis(db,atlas,job,plan,selection,base['epoch'],marker,retry['regenerate'],retry_file)
+    explicit=bool(model and effort)
+    if atlas['complete'] and not regenerate:
+        if atlas['plan'].get('selection',legacy_selection)==selection:
+            return dict(chapters=len(atlas['plan']['chapters']))
+        raise ValueError('已存在其他模型生成的导图。请点「重新生成」后再选择。')
 
-    from analysis_jobs import Analysis, numbered
-    plan=Analysis(db,scan,numbered(chunks),invoke,notify,collect).run()
+    if not explicit:
+        # Auto/default pairs do not identify the effective model/effort across runs.
+        epoch=uuid4().hex
+    elif pending.get('selection')==selection and isinstance(pending.get('epoch'),str):
+        epoch=pending['epoch']
+    elif regenerate:
+        epoch=uuid4().hex
+    elif previous_selection==selection and isinstance(previous.get('epoch'),str):
+        epoch=previous['epoch']
+    else:
+        epoch=''
+    db.execute('INSERT OR REPLACE INTO analysis_parts VALUES (?,?,?)',
+               (atlas['bucket'],marker,json.dumps(dict(selection=selection,epoch=epoch,explicit=explicit))))
+    db.commit()
+    job=Analysis(db,scan,numbered(chunks),invoke,notify,collect,(model,effort),epoch)
+    return save_analysis(db,atlas,job,job.run(),selection,epoch,marker,regenerate)
+
+
+def save_analysis(db,atlas,job,plan,selection,epoch,marker,regenerate,retry_file=None):
+    from analysis_jobs import failures_key
+    plan.update(selection=selection,epoch=epoch)
+    failure_key=failures_key(atlas['revision'])
+    if job.failures:
+        failed=sorted(job.failures,key=lambda f:(f['path'],f['stage'],f['line']))
+        run=dict(id=uuid4().hex,plan=plan,failures=failed,regenerate=regenerate)
+        db.execute('INSERT OR REPLACE INTO analysis_parts VALUES (?,?,?)',
+                   (atlas['bucket'],failure_key,json.dumps(run,ensure_ascii=False)))
+        return dict(chapters=len(plan['chapters']),partial=True,
+                    retryFailed=any(f['path']==retry_file for f in failed))
     db.execute('INSERT OR IGNORE INTO previous_plans SELECT * FROM study_plans WHERE bucket=? AND revision=?',
                (atlas['bucket'],atlas['revision']))
     db.execute('INSERT OR REPLACE INTO study_plans VALUES (?,?,?)',
                (atlas['bucket'],atlas['revision'],json.dumps(plan,ensure_ascii=False)))
-    db.execute('DELETE FROM analysis_parts WHERE bucket=? AND id=?',(atlas['bucket'],atlas['revision']))
+    db.execute('DELETE FROM analysis_parts WHERE bucket=? AND id IN (?,?)',(atlas['bucket'],marker,failure_key))
     return dict(chapters=len(plan['chapters']))

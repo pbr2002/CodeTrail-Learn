@@ -11,6 +11,8 @@ import desk
 
 def respond(v,schema,course):
     fields=schema['properties']
+    if 'architecture' in fields:
+        return dict(architecture=respond(v,fields['architecture'],course),course=course)
     if 'order' in fields:
         return dict(summary='已核对',goal='学习',order=list(range(len(v['chapters']))))
     if 'groups' in fields:
@@ -33,8 +35,12 @@ class AtlasTests(unittest.TestCase):
         home=patch.object(desk,'HOME',self.root.parent/'cache')
         home.start()
         self.addCleanup(home.stop)
+        models=patch.object(desk.coach,'models',return_value=[dict(id='gpt-6-luna',name='Luna',efforts=['max'])])
+        models.start()
+        self.addCleanup(models.stop)
 
     def call(self,action='sources',**opts):
+        if action=='map_enhance':opts={**dict(model='gpt-6-luna',effort='max'),**opts}
         return desk.run(dict(root=str(self.root),action=action,complete=True,**opts))
 
     def write(self,name,code):
@@ -78,8 +84,10 @@ class AtlasTests(unittest.TestCase):
                 return dict(summary='测试',goal='测试',chapters=[dict(title='其他',goal='其他文件',steps=rows)])
             return respond(v,schema,plan)
         with patch.object(desk.coach,'invoke',side_effect=reply):
-            with self.assertRaises(ValueError):
-                self.call('map_enhance',token=proposal['token'],approve=True)
+            self.assertTrue(self.call('map_enhance',token=proposal['token'],approve=True)['partial'])
+            partial=self.call()['atlas']
+            self.assertIn('launcher.py',{f['path'] for f in partial['analysisFailures']})
+            self.assertFalse(any(s['path']=='launcher.py' for c in partial['plan']['chapters'] for s in c['steps']))
             steps[1]=step(253,'calculate')
             self.call('map_enhance',token=proposal['token'],approve=True)
             self.assertEqual(self.call()['atlas']['plan']['chapters'][0]['steps'][1]['line'],253)
@@ -96,6 +104,50 @@ class AtlasTests(unittest.TestCase):
         self.assertTrue(all(f['meta']['script'] for f in r['files']))
         self.assertEqual(r['files'][1]['meta']['topic'],'数据清洗')
         self.assertEqual(r['files'][1]['meta']['values'][0],dict(name='data',start=1,end=2))
+
+    def test_python_diagnostic_reports_this_path_position_and_interpreter(self):
+        source='pass\n\n\nif True:\n    setup()_logger()\n'
+        self.write('broken.py',source)
+        self.write('same_error.py',source)
+        self.write('entry.py','print("ready")\n')
+        first=self.call()
+        self.assertEqual(first['coverage']['candidateCount'],3)
+        self.assertEqual(first['coverage']['hits'],1)
+        diagnoses={f['path']:f['diagnostic'] for f in first['files'] if f.get('parseFailed')}
+        self.assertEqual(set(diagnoses),{'broken.py','same_error.py'})
+        for name,d in diagnoses.items():
+            self.assertEqual(d['path'],name)
+            self.assertEqual((d['line'],d['type'],d['message']),(5,'SyntaxError','invalid syntax'))
+            self.assertGreater(d['column'],0)
+            self.assertIn(sys.version.split()[0],d['parser'])
+
+    def test_reindex_explicitly_bypasses_cache_and_parses_only_one_file(self):
+        self.write('scratch.py','if broken(:\n')
+        self.write('healthy.py','print("ok")\n')
+        self.assertTrue(next(f for f in self.call()['files'] if f['path']=='scratch.py')['parseFailed'])
+        with patch.object(desk,'scan',side_effect=AssertionError('full scan')), \
+             patch.object(desk.coach,'invoke',side_effect=AssertionError('unexpected model')), \
+             patch.object(desk.atlas.ast,'parse',wraps=desk.atlas.ast.parse) as parse:
+            failed=self.call('reindex_python',name='scratch.py')
+            self.assertTrue(failed['parseFailed'])
+            self.assertEqual(parse.call_count,1)
+            self.assertEqual(parse.call_args.kwargs['filename'],'scratch.py')
+            self.write('scratch.py','print("fixed")\n')
+            fixed=self.call('reindex_python',name='scratch.py')
+            self.assertEqual(parse.call_count,2)
+            self.assertNotIn('diagnostic',fixed)
+            self.assertEqual(fixed['meta']['parser'],'AST')
+            self.assertNotEqual(failed['sha'],fixed['sha'])
+        self.assertEqual(self.call()['coverage']['hits'],2)
+
+    def test_python_parser_identity_invalidates_old_error_cache(self):
+        self.write('broken.py','if bad(:\n')
+        self.call()
+        with patch.object(desk.atlas,'PY_RUNTIME','different-test-parser'):
+            first=self.call()
+            self.assertEqual(first['coverage']['hits'],0)
+            self.assertEqual(first['files'][0]['diagnostic']['parser'],'different-test-parser')
+            self.assertEqual(self.call()['coverage']['hits'],1)
 
     def test_cache_and_identity(self):
         self.write('a.py','from b import evaluate\nprint(evaluate())')
@@ -146,7 +198,7 @@ class AtlasTests(unittest.TestCase):
             for changes in [dict(path='auth.py'),dict(line=5),dict(anchor='other'),dict(line=1,anchor='term'),
                             dict(line=True),dict(answer='msg'),dict(why='password')]:
                 steps[1]={**lesson(2,'print'),**changes}
-                with self.assertRaises(ValueError):enhance(token=token,approve=True)
+                self.assertTrue(enhance(token=token,approve=True)['partial'])
                 self.assertIsNone(self.call()['atlas']['plan'])
             steps[1]=lesson(2,'print')
             result=enhance(token=token,approve=True)
@@ -159,8 +211,15 @@ class AtlasTests(unittest.TestCase):
             self.assertEqual(enhance(token=token,approve=True)['chapters'],1)
             invoke.assert_not_called()
             self.write('other.py','print(42)')
+            self.write('added.py','print(1)')
+            (self.root/'invalid.py').unlink()
             self.write('main.py','term=input()\nprint(term)\n# changed')
-            self.assertIsNone(self.call()['atlas']['plan'])
+            stale=self.call()['atlas']
+            self.assertFalse(stale['complete'])
+            self.assertEqual(stale['plan']['chapters'][0]['steps'][1]['line'],2)
+            self.assertEqual(stale['snapshot']['changed'],['main.py','other.py'])
+            self.assertEqual(stale['snapshot']['added'],['added.py'])
+            self.assertEqual(stale['snapshot']['missing'],['invalid.py'])
             with self.assertRaises(ValueError):enhance(auto=True)
             with self.assertRaises(ValueError):enhance(token=token,approve=True)
             invoke.assert_not_called()

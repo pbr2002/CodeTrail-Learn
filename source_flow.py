@@ -31,9 +31,11 @@ def python_flow(text, tree=None):
     def call_name(f):
         if isinstance(f,ast.Name):
             return f.id
-        if isinstance(f,ast.Attribute) and isinstance(f.value,ast.Name):
-            prefix=owner if owner and f.value.id in ('self','cls') else f.value.id
-            return prefix+'.'+f.attr
+        if isinstance(f,ast.Attribute):
+            prefix=call_name(f.value)
+            if prefix:
+                if owner and prefix in ('self','cls'):prefix=owner
+                return prefix+'.'+f.attr
         return ''
 
     def normalize(body, depth=0):

@@ -1,13 +1,18 @@
 // Acorn is bundled under its MIT license. No user code is evaluated or imported.
-function javascriptFlow(source){
-  if(!/\.(?:js|mjs|cjs)$/i.test(source.path)||!globalThis.acorn)return null
-  const text=source.text
-  let tree
-  try{tree=acorn.parse(text,{ecmaVersion:'latest',sourceType:'module',locations:true,allowHashBang:true})}
-  catch{
-    try{tree=acorn.parse(text,{ecmaVersion:'latest',sourceType:'script',locations:true,allowHashBang:true})}
-    catch{return null}
+const isJavaScriptSource=path=>/\.(?:js|mjs|cjs)$/i.test(path)
+function parseJavaScript(source){
+  if(!isJavaScriptSource(source.path)||!globalThis.acorn)return null
+  const options={ecmaVersion:'latest',locations:true,allowHashBang:true}
+  const modes=/\.cjs$/i.test(source.path)?['script']:/\.mjs$/i.test(source.path)?['module']:['module','script']
+  for(const sourceType of modes){
+    try{return acorn.parse(source.text,{...options,sourceType})}catch{}
   }
+  return null
+}
+function javascriptFlow(source){
+  const tree=parseJavaScript(source)
+  if(!tree)return null
+  const text=source.text
   const functions=[],events=[],imports=[]
   const loc=n=>n.loc.start.line
   const clip=(s,n=150)=>s.replace(/\s+/g,' ').trim().slice(0,n)
